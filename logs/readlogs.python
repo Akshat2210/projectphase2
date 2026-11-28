@@ -1,0 +1,373 @@
+"""Read-only Java exception log explorer. Run: python logs/readlogs.python"""
+from __future__ import annotations
+
+import csv
+import os
+import queue
+import re
+import threading
+import tkinter as tk
+from collections import Counter
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
+
+LOG_HOME = Path(__file__).resolve().parent
+MAX_BYTES = 2 * 1024 * 1024
+STAMP = re.compile(r"^(\d{4}-\d{2}-\d{2})_(\d{2}-\d{2}-\d{2})_(\d+)_(.+)\.logs?$")
+
+@dataclass
+class Record:
+    path: Path
+    when: datetime
+    kind: str
+    caller: str
+    message: str
+    cause: str
+    trace: str
+    truncated: bool = False
+
+    @property
+    def signature(self):
+        # Keep messages exact: distinct failures must not be silently merged.
+        return self.kind, self.caller, self.message, self.cause
+
+
+def read_record(path: Path, root: Path) -> Record:
+    with path.open("rb") as stream:
+        raw = stream.read(MAX_BYTES + 1)
+    truncated = len(raw) > MAX_BYTES
+    trace = raw[:MAX_BYTES].decode("utf-8-sig", errors="replace")
+    lines = [line.strip() for line in trace.splitlines() if line.strip()]
+    header = next((line for line in lines if not line.startswith(("at ", "...", "Username:"))), "Empty log")
+    match = STAMP.match(path.name)
+    if match:
+        date, clock, fraction, kind = match.groups()
+        try:
+            when = datetime.strptime(date + " " + clock, "%Y-%m-%d %H-%M-%S")
+            when = when.replace(microsecond=int((fraction + "000000")[:6]))
+        except ValueError:
+            when = datetime.fromtimestamp(path.stat().st_mtime)
+    else:
+        when = datetime.fromtimestamp(path.stat().st_mtime)
+        kind = header.split(":", 1)[0].rsplit(".", 1)[-1]
+    cause = next((line[len("Caused by: "):] for line in reversed(lines) if line.startswith("Caused by: ")), "")
+    caller = ".".join(path.relative_to(root).parent.parts) or "Unclassified"
+    return Record(path, when, kind, caller, header, cause, trace, truncated)
+
+
+def scan(root: Path):
+    records, errors = [], []
+    if not root.exists():
+        return records, errors
+    for path in root.rglob("*"):
+        if not path.is_file() or path.suffix.lower() not in (".log", ".logs"):
+            continue
+        try:
+            records.append(read_record(path, root))
+        except (OSError, ValueError) as error:
+            errors.append(f"{path}: {error}")
+    records.sort(key=lambda record: record.when, reverse=True)
+    return records, errors
+
+
+class LogViewer(tk.Tk):
+    def __init__(self):
+        super().__init__()
+        self.title("Log Studio | AccountingSoftwarePro")
+        self.geometry("1380x860")
+        self.minsize(1000, 650)
+        self.configure(bg="#eef2f8")
+        self.root_folder = LOG_HOME / "exceptionLogs"
+        self.records, self.filtered, self.errors = [], [], []
+        self.rows = {}
+        self.selected = None
+        self.events = queue.Queue()
+        self.loading = False
+        self.search_job = None
+        self.search = tk.StringVar()
+        self.kind = tk.StringVar(value="All errors")
+        self.caller = tk.StringVar(value="All locations")
+        self.start_date, self.end_date = tk.StringVar(), tk.StringVar()
+        self.grouped = tk.BooleanVar(value=False)
+        self.status = tk.StringVar(value="Choose Exception logs to start.")
+        self._style()
+        self._build()
+        self.search.trace_add("write", self._debounce)
+        self.after(100, self._poll)
+        self.after(150, self.refresh)
+
+    def _style(self):
+        style = ttk.Style(self)
+        style.theme_use("clam")
+        style.configure(".", font=("Segoe UI", 10), background="#eef2f8", foreground="#24334b")
+        style.configure("TButton", padding=(12, 7))
+        style.configure("Treeview", background="white", fieldbackground="white", rowheight=32, borderwidth=0)
+        style.configure("Treeview.Heading", font=("Segoe UI", 10, "bold"), padding=8, background="#e5ebf5")
+        style.map("Treeview", background=[("selected", "#dce8ff")], foreground=[("selected", "#143466")])
+        style.configure("TNotebook.Tab", padding=(16, 8))
+        style.configure("Card.TLabel", background="white", font=("Segoe UI", 20, "bold"))
+        style.configure("Hint.TLabel", foreground="#69788e")
+
+    def _build(self):
+        sidebar = tk.Frame(self, bg="#14243c", width=205)
+        sidebar.pack(side="left", fill="y")
+        sidebar.pack_propagate(False)
+        tk.Label(sidebar, text="LOG\nSTUDIO", bg="#14243c", fg="white", font=("Segoe UI", 24, "bold"), justify="left").pack(anchor="w", padx=22, pady=(28, 6))
+        tk.Label(sidebar, text="Find the story behind an error", bg="#14243c", fg="#a9bedb", wraplength=165, justify="left").pack(anchor="w", padx=22, pady=(0, 28))
+        for title, action in [("Overview", self.overview), ("Exception logs", self.show_exceptions), ("Choose log folder", self.choose_folder), ("How to use", self.help)]:
+            tk.Button(sidebar, text=title, command=action, bg="#203954", fg="white", activebackground="#31567d", activeforeground="white", relief="flat", anchor="w", padx=14, pady=12, cursor="hand2").pack(fill="x", padx=12, pady=5)
+        tk.Label(sidebar, text="READ ONLY\nYour original logs stay untouched.", bg="#14243c", fg="#a9bedb", wraplength=170, justify="left").pack(side="bottom", padx=18, pady=22)
+        main = ttk.Frame(self, padding=20)
+        main.pack(side="left", fill="both", expand=True)
+        head = ttk.Frame(main)
+        head.pack(fill="x")
+        ttk.Label(head, text="Exception explorer", font=("Segoe UI", 23, "bold")).pack(side="left")
+        self.refresh_button = ttk.Button(head, text="Refresh", command=self.refresh)
+        self.refresh_button.pack(side="right")
+        self.path_label = ttk.Label(main, text=str(self.root_folder), style="Hint.TLabel")
+        self.path_label.pack(anchor="w", pady=(4, 15))
+        cards = ttk.Frame(main)
+        cards.pack(fill="x", pady=(0, 14))
+        self.stats = []
+        for title in ("LOG FILES", "ERROR TYPES", "CALLER LOCATIONS", "REPEATED GROUPS"):
+            box = tk.Frame(cards, bg="white", padx=16, pady=12)
+            box.pack(side="left", fill="x", expand=True, padx=(0, 8))
+            tk.Label(box, text=title, bg="white", fg="#6b7c93", font=("Segoe UI", 9, "bold")).pack(anchor="w")
+            label = ttk.Label(box, text="0", style="Card.TLabel")
+            label.pack(anchor="w")
+            self.stats.append(label)
+        filters = ttk.Frame(main)
+        filters.pack(fill="x", pady=(0, 8))
+        ttk.Label(filters, text="Search").pack(side="left")
+        ttk.Entry(filters, textvariable=self.search, width=28).pack(side="left", padx=8, fill="x", expand=True)
+        self.kind_box = ttk.Combobox(filters, textvariable=self.kind, state="readonly", width=23, values=["All errors"])
+        self.kind_box.pack(side="left", padx=4)
+        self.caller_box = ttk.Combobox(filters, textvariable=self.caller, state="readonly", width=26, values=["All locations"])
+        self.caller_box.pack(side="left", padx=4)
+        for box in (self.kind_box, self.caller_box):
+            box.bind("<<ComboboxSelected>>", lambda event: self.apply_filters())
+        dates = ttk.Frame(main)
+        dates.pack(fill="x", pady=(0, 12))
+        ttk.Label(dates, text="From (YYYY-MM-DD)").pack(side="left")
+        ttk.Entry(dates, textvariable=self.start_date, width=12).pack(side="left", padx=(6, 12))
+        ttk.Label(dates, text="To").pack(side="left")
+        ttk.Entry(dates, textvariable=self.end_date, width=12).pack(side="left", padx=6)
+        ttk.Button(dates, text="Apply", command=self.apply_filters).pack(side="left", padx=4)
+        ttk.Button(dates, text="Clear filters", command=self.clear_filters).pack(side="left", padx=4)
+        ttk.Checkbutton(dates, text="Group repeated errors", variable=self.grouped, command=self.apply_filters).pack(side="right")
+        panes = ttk.Panedwindow(main, orient="vertical")
+        panes.pack(fill="both", expand=True)
+        listing = ttk.Frame(panes)
+        columns = ("time", "type", "caller", "message", "count")
+        self.tree = ttk.Treeview(listing, columns=columns, show="headings", selectmode="browse")
+        for name, title, width in zip(columns, ("Latest occurrence", "Exception", "Caller", "Message", "Files"), (155, 170, 230, 330, 55)):
+            self.tree.heading(name, text=title)
+            self.tree.column(name, width=width, minwidth=45, stretch=name in ("caller", "message"))
+        yscroll = ttk.Scrollbar(listing, orient="vertical", command=self.tree.yview)
+        xscroll = ttk.Scrollbar(listing, orient="horizontal", command=self.tree.xview)
+        self.tree.configure(yscrollcommand=yscroll.set, xscrollcommand=xscroll.set)
+        self.tree.grid(row=0, column=0, sticky="nsew")
+        yscroll.grid(row=0, column=1, sticky="ns")
+        xscroll.grid(row=1, column=0, sticky="ew")
+        listing.rowconfigure(0, weight=1)
+        listing.columnconfigure(0, weight=1)
+        self.tree.bind("<<TreeviewSelect>>", self.select)
+        panes.add(listing, weight=3)
+        detail = ttk.Frame(panes, padding=(0, 10, 0, 0))
+        toolbar = ttk.Frame(detail)
+        toolbar.pack(fill="x", pady=(0, 6))
+        self.selection_label = ttk.Label(toolbar, text="Select an error to inspect its stack trace.", style="Hint.TLabel")
+        self.selection_label.pack(side="left", fill="x", expand=True)
+        ttk.Button(toolbar, text="Copy trace", command=self.copy_trace).pack(side="right", padx=3)
+        ttk.Button(toolbar, text="Open folder", command=self.open_folder).pack(side="right", padx=3)
+        ttk.Button(toolbar, text="Export list CSV", command=self.export).pack(side="right", padx=3)
+        notebook = ttk.Notebook(detail)
+        notebook.pack(fill="both", expand=True)
+        self.trace = self.text_tab(notebook, "Full stack trace")
+        self.analysis = self.text_tab(notebook, "Error summary")
+        self.occurrences = self.text_tab(notebook, "Occurrences")
+        for tag, color in (("cause", "#b94736"), ("frame", "#3567a1"), ("suppressed", "#996a13")):
+            self.trace.tag_configure(tag, foreground=color)
+        panes.add(detail, weight=3)
+        ttk.Label(main, textvariable=self.status, style="Hint.TLabel").pack(anchor="w", pady=(9, 0))
+
+    def text_tab(self, notebook, title):
+        panel = ttk.Frame(notebook)
+        text = tk.Text(panel, wrap="word", bg="#fbfcff", fg="#24334b", font=("Consolas", 10), relief="flat", padx=12, pady=10, state="disabled")
+        scroll = ttk.Scrollbar(panel, command=text.yview)
+        text.configure(yscrollcommand=scroll.set)
+        text.pack(side="left", fill="both", expand=True)
+        scroll.pack(side="right", fill="y")
+        notebook.add(panel, text=title)
+        return text
+
+    def set_text(self, widget, value):
+        widget.configure(state="normal")
+        widget.delete("1.0", "end")
+        widget.insert("1.0", value)
+        widget.configure(state="disabled")
+
+    def refresh(self):
+        if self.loading:
+            return
+        self.loading = True
+        self.refresh_button.configure(state="disabled")
+        self.status.set("Reading logs…")
+        root = self.root_folder
+        def work():
+            try:
+                self.events.put((scan(root), None))
+            except Exception as error:
+                self.events.put((None, str(error)))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _poll(self):
+        try:
+            result, error = self.events.get_nowait()
+        except queue.Empty:
+            pass
+        else:
+            self.loading = False
+            self.refresh_button.configure(state="normal")
+            if error:
+                self.status.set("Could not scan: " + error)
+            else:
+                self.records, self.errors = result
+                self.kind_box["values"] = ["All errors"] + sorted({r.kind for r in self.records})
+                self.caller_box["values"] = ["All locations"] + sorted({r.caller for r in self.records})
+                signatures = Counter(r.signature for r in self.records)
+                for widget, value in zip(self.stats, (len(self.records), len({r.kind for r in self.records}), len({r.caller for r in self.records}), sum(v > 1 for v in signatures.values()))):
+                    widget.configure(text=str(value))
+                self.apply_filters()
+        self.after(100, self._poll)
+
+    def _debounce(self, *_):
+        if self.search_job:
+            self.after_cancel(self.search_job)
+        self.search_job = self.after(200, self.apply_filters)
+
+    def apply_filters(self):
+        self.search_job = None
+        try:
+            start = datetime.strptime(self.start_date.get(), "%Y-%m-%d").date() if self.start_date.get().strip() else None
+            end = datetime.strptime(self.end_date.get(), "%Y-%m-%d").date() if self.end_date.get().strip() else None
+            if start and end and start > end:
+                raise ValueError("Start date is after end date")
+        except ValueError:
+            self.status.set("Use dates YYYY-MM-DD with From no later than To.")
+            return
+        query = self.search.get().casefold().strip()
+        self.filtered = [r for r in self.records if (self.kind.get() == "All errors" or r.kind == self.kind.get())
+                         and (self.caller.get() == "All locations" or r.caller == self.caller.get())
+                         and (not start or r.when.date() >= start) and (not end or r.when.date() <= end)
+                         and (not query or query in (r.trace + " " + r.caller + " " + r.kind).casefold())]
+        self.tree.delete(*self.tree.get_children())
+        self.rows.clear()
+        self.selected = None
+        self.selection_label.configure(text="Select an error to inspect its stack trace.")
+        for widget in (self.trace, self.analysis, self.occurrences):
+            self.set_text(widget, "")
+        groups = {}
+        for record in self.filtered:
+            key = record.signature if self.grouped.get() else str(record.path)
+            groups.setdefault(key, []).append(record)
+        for index, records in enumerate(groups.values()):
+            record = records[0]
+            iid = str(index)
+            self.rows[iid] = records
+            self.tree.insert("", "end", iid=iid, values=(record.when.strftime("%d %b %Y %H:%M:%S"), record.kind, record.caller, record.message, len(records)))
+        note = f"{len(self.filtered)} matching files · {len(groups)} rows · {len(self.errors)} unreadable files"
+        if any(r.truncated for r in self.filtered):
+            note += " · Large logs: first 2 MB shown/searched"
+        if not self.root_folder.exists():
+            note += " · Folder does not exist yet; choose a folder or refresh after logging an error"
+        self.status.set(note)
+
+    def select(self, _event=None):
+        selection = self.tree.selection()
+        if not selection or selection[0] not in self.rows:
+            return
+        records = self.rows[selection[0]]
+        self.selected = records[0]
+        record = self.selected
+        self.selection_label.configure(text=record.path.name)
+        self.set_text(self.trace, record.trace + ("\n[Preview limited to 2 MB. Open the original file for the full trace.]" if record.truncated else ""))
+        for number, line in enumerate(record.trace.splitlines(), 1):
+            tag = "cause" if line.lstrip().startswith("Caused by:") else "suppressed" if line.lstrip().startswith("Suppressed:") else "frame" if line.lstrip().startswith("at ") else None
+            if tag:
+                self.trace.tag_add(tag, f"{number}.0", f"{number}.end")
+        self.set_text(self.analysis, f"Exception: {record.kind}\nCaller: {record.caller}\nTime: {record.when.isoformat(sep=' ')}\n\nMessage:\n{record.message}\n\nDeepest listed cause:\n{record.cause or 'No Caused by line recorded.'}\n\nFiles in this group: {len(records)}\nFirst: {records[-1].when}\nLatest: {record.when}\n\nOriginal file:\n{record.path}\n\nGrouping uses exact exception, caller, message and cause. It is not a diagnosis.")
+        self.set_text(self.occurrences, "\n\n".join(f"{r.when}\n{r.path}" for r in records))
+
+    def clear_filters(self):
+        self.search.set("")
+        self.kind.set("All errors")
+        self.caller.set("All locations")
+        self.start_date.set("")
+        self.end_date.set("")
+        self.apply_filters()
+
+    def choose_folder(self):
+        if self.loading:
+            messagebox.showinfo("Reading logs", "Please wait for the current scan to finish.")
+            return
+        folder = filedialog.askdirectory(title="Choose exceptionLogs folder", initialdir=str(LOG_HOME))
+        if folder:
+            self.root_folder = Path(folder)
+            self.path_label.configure(text=str(self.root_folder))
+            self.clear_filters()
+            self.refresh()
+
+    def copy_trace(self):
+        if self.selected:
+            self.clipboard_clear()
+            self.clipboard_append(self.selected.trace)
+            self.status.set("Trace preview copied." if self.selected.truncated else "Complete trace copied.")
+
+    def open_folder(self):
+        folder = self.selected.path.parent if self.selected else self.root_folder
+        try:
+            os.startfile(str(folder))
+        except (OSError, AttributeError) as error:
+            messagebox.showerror("Could not open folder", str(error))
+
+    def export(self):
+        if not self.filtered:
+            messagebox.showinfo("No results", "There are no matching logs to export.")
+            return
+        filename = filedialog.asksaveasfilename(title="Export matching log index", defaultextension=".csv", filetypes=[("CSV files", "*.csv")])
+        if not filename:
+            return
+        destination = Path(filename).resolve()
+        if destination in {r.path.resolve() for r in self.records}:
+            messagebox.showerror("Protected log", "Choose a new CSV file, not an original log.")
+            return
+        try:
+            with destination.open("w", newline="", encoding="utf-8-sig") as stream:
+                writer = csv.writer(stream)
+                writer.writerow(("time", "exception", "caller", "message", "cause", "path"))
+                for r in self.filtered:
+                    # Avoid spreadsheet formula execution when opening exported exception text.
+                    writer.writerow(["'" + v if v.startswith(("=", "+", "-", "@", "\t", "\r")) else v for v in (r.when.isoformat(), r.kind, r.caller, r.message, r.cause, str(r.path))])
+            self.status.set("Exported " + str(destination))
+        except OSError as error:
+            messagebox.showerror("Export failed", str(error))
+
+    def overview(self):
+        signatures = Counter(r.signature for r in self.records)
+        types = Counter(r.kind for r in self.records)
+        top = "\n".join(f"{kind}: {count}" for kind, count in types.most_common(8)) or "No exception logs found yet."
+        messagebox.showinfo("Log overview", f"Files: {len(self.records)}\nRepeated groups: {sum(v > 1 for v in signatures.values())}\nUnreadable files: {len(self.errors)}\n\nMost frequent exceptions:\n{top}")
+
+    def show_exceptions(self):
+        self.tree.focus_set()
+        self.refresh()
+
+    def help(self):
+        messagebox.showinfo("Using Log Studio", "1. Open Exception logs or choose an exceptionLogs folder.\n2. Search messages, stack traces or caller paths.\n3. Filter by exception, caller and date.\n4. Group repeated errors to spot recurring failures.\n5. Select a row for its trace, cause and occurrences.\n\nRefresh rereads the folder. Counts represent files, not individual traces appended to one file. Large logs are previewed and searched up to 2 MB. The viewer never deletes or edits original logs.")
+
+
+if __name__ == "__main__":
+    LogViewer().mainloop()
