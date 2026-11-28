@@ -46,12 +46,25 @@ public class ViewCustomerBill extends JFrame {
     private JLabel customerNameLabel;
     private JLabel totalLabel;
     private JButton editButton;
+    private JComboBox<String> billListComboBox;
+    private boolean updatingBillList;
 
     public ViewCustomerBill() {
         editButton.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
-                EditDialog dialog = new EditDialog(getBillID());
+                int editingBillId = getBillID();
+                EditDialog dialog = new EditDialog(editingBillId, () -> {
+                    try {
+                        loadBillData(billTable, editingBillId);
+                    } catch (RuntimeException refreshFailure) {
+                        utils.LogUtils.logError(refreshFailure);
+                        JOptionPane.showMessageDialog(ViewCustomerBill.this,
+                                "Bill was saved, but the view could not refresh. Reopen this bill.\n"
+                                        + refreshFailure.getMessage(),
+                                "Refresh failed", JOptionPane.WARNING_MESSAGE);
+                    }
+                });
                 java.awt.GraphicsConfiguration screen = ViewCustomerBill.this.getGraphicsConfiguration();
                 java.awt.Rectangle bounds = new java.awt.Rectangle(screen.getBounds());
                 java.awt.Insets insets = java.awt.Toolkit.getDefaultToolkit().getScreenInsets(screen);
@@ -159,6 +172,7 @@ public class ViewCustomerBill extends JFrame {
         printButton.addActionListener(e -> printCurrentBillAsPdf());
 
         setListOfCustomer();// sets the list of customers in jcombobox
+        setListOfBills();
         setExtendedState(JFrame.MAXIMIZED_BOTH);
         String[] model = new String[]{"S.No", "item","Quantity", "Gold (g)", "Plus G", "TGC", "Total"};
         DefaultTableModel tableModel = new DefaultTableModel(model, 1) {
@@ -168,57 +182,25 @@ public class ViewCustomerBill extends JFrame {
             }
         };
         billTable.setModel(tableModel);
-        loadBillData(billTable, getMinBillID());
+        int firstBillId = getMinBillID();
+        if (firstBillId > 0) loadBillData(billTable, firstBillId);
 
         javax.swing.Timer customerSelectionDelay = new javax.swing.Timer(200, e -> {
-            int billid = getMinBillID();
-            loadBillData(billTable, billid);
+            setListOfBills();
+            Integer billId = selectedBillId();
+            if (billId != null) loadBillData(billTable, billId);
         });
         customerSelectionDelay.setRepeats(false);
         customerNameComboBox.addActionListener(e -> customerSelectionDelay.restart());
 
-        nextButton.addActionListener(e -> {
-            int currentBillID = getBillID();  // Function to get the current BillID
-            boolean customerSelected = customerNameComboBox.getSelectedIndex() != 0;
-            String query = "SELECT BillID FROM bills WHERE BillID > ?"
-                    + (customerSelected ? " AND customer_name = ?" : "")
-                    + " ORDER BY BillID ASC LIMIT 1";
-            try (Connection con = MyClass.createConnection(); PreparedStatement stmt = con.prepareStatement(query)) {
-                stmt.setInt(1, currentBillID);
-                if (customerSelected) {
-                    stmt.setString(2, utils.TextNormalization.trimToEmpty(customerNameComboBox.getSelectedItem()));
-                }
-                try (ResultSet rs = stmt.executeQuery()) {
-                    if (rs.next()) loadBillData(billTable, rs.getInt(1));
-                }
-            } catch (SQLException ex) {
-                utils.LogUtils.logError(ex);
-                throw new RuntimeException(ex);
-            }
-
+        billListComboBox.addActionListener(e -> {
+            if (updatingBillList) return;
+            Integer selected = selectedBillId();
+            if (selected != null && selected != getBillID()) loadBillData(billTable, selected);
         });
-        previousButton.addActionListener(e -> {
-            int currentBillID = getBillID();  // Function to get the current BillID
-            boolean customerSelected = customerNameComboBox.getSelectedIndex() != 0;
-            String query = "SELECT BillID FROM bills WHERE BillID < ?"
-                    + (customerSelected ? " AND customer_name = ?" : "")
-                    + " ORDER BY BillID DESC LIMIT 1";
 
-            try (Connection con = MyClass.createConnection(); PreparedStatement stmt = con.prepareStatement(query)) {
-                stmt.setInt(1, currentBillID);
-                if (customerSelected) {
-                    stmt.setString(2, utils.TextNormalization.trimToEmpty(customerNameComboBox.getSelectedItem()));
-                }
-                try (ResultSet rs = stmt.executeQuery()) {
-                    if (rs.next()) {
-                        loadBillData(billTable, rs.getInt(1));  // Load previous bill data
-                    }
-                }
-            } catch (SQLException ex) {
-                utils.LogUtils.logError(ex);
-                throw new RuntimeException(ex);
-            }
-        });
+        nextButton.addActionListener(e -> moveBillSelection(1));
+        previousButton.addActionListener(e -> moveBillSelection(-1));
         billIDTextField.addActionListener(e -> {
             try (Connection con = MyClass.createConnection(); Statement stmt = con.createStatement()) {
                 if (billIDTextField.getText().trim().isEmpty()) return;
@@ -226,6 +208,7 @@ public class ViewCustomerBill extends JFrame {
                 String query = "SELECT BillID FROM bills WHERE BillID = " + inputBillID;
                 try (ResultSet rs = stmt.executeQuery(query)) {
                     if (rs.next()) {
+                        makeBillVisibleInList(inputBillID);
                         loadBillData(billTable, inputBillID);
 
                         billIDTextField.setText("");
@@ -285,6 +268,105 @@ public class ViewCustomerBill extends JFrame {
             utils.LogUtils.logError(e);
             throw new RuntimeException(e);
         }
+    }
+
+    /** Populates the selector with a readable bill label for the active customer filter. */
+    public void setListOfBills() {
+        String customer = selectedCustomerFilter();
+        String query = "SELECT BillNumber, BillID, customer_name, date FROM bills"
+                + (customer == null ? "" : " WHERE customer_name = ?") + " ORDER BY BillID";
+        Integer preferredBillId = getBillID() > 0 ? getBillID() : null;
+        updatingBillList = true;
+        try (Connection con = MyClass.createConnection(); PreparedStatement statement = con.prepareStatement(query)) {
+            if (customer != null) statement.setString(1, customer);
+            DefaultComboBoxModel<String> model = new DefaultComboBoxModel<>();
+            try (ResultSet rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    model.addElement(formatBillListEntry(rows.getObject("BillNumber"), rows.getInt("BillID"),
+                            utils.TextNormalization.trimNullable(rows.getString("customer_name")), rows.getTimestamp("date")));
+                }
+            }
+            billListComboBox.setModel(model);
+            if (preferredBillId != null) selectBillInList(preferredBillId);
+            if (billListComboBox.getSelectedIndex() < 0 && model.getSize() > 0) billListComboBox.setSelectedIndex(0);
+        } catch (SQLException exception) {
+            utils.LogUtils.logError(exception);
+            throw new RuntimeException(exception);
+        } finally {
+            updatingBillList = false;
+        }
+    }
+
+    private String selectedCustomerFilter() {
+        if (customerNameComboBox.getSelectedIndex() <= 0) return null;
+        return utils.TextNormalization.trimToEmpty(customerNameComboBox.getSelectedItem());
+    }
+
+    private Integer selectedBillId() {
+        Object selected = billListComboBox.getSelectedItem();
+        return selected instanceof String value ? billIdFromListEntry(value) : null;
+    }
+
+    private Integer billIdFromListEntry(String value) {
+        int start = value.lastIndexOf("[ID ");
+        int end = value.lastIndexOf(']');
+        if (start < 0 || end <= start + 4) return null;
+        try {
+            return Integer.parseInt(value.substring(start + 4, end));
+        } catch (NumberFormatException invalid) {
+            utils.LogUtils.logError(invalid);
+            return null;
+        }
+    }
+
+    private void moveBillSelection(int direction) {
+        int currentBillId = getBillID();
+        setListOfBills();
+        int index = indexOfBillInList(currentBillId);
+        if (index < 0) {
+            Integer firstAvailable = selectedBillId();
+            if (firstAvailable != null) loadBillData(billTable, firstAvailable);
+            return;
+        }
+        int target = index + direction;
+        if (target >= 0 && target < billListComboBox.getItemCount()) billListComboBox.setSelectedIndex(target);
+    }
+
+    private void selectBillInList(int billId) {
+        int index = indexOfBillInList(billId);
+        if (index >= 0) billListComboBox.setSelectedIndex(index);
+    }
+
+    private int indexOfBillInList(int billId) {
+        for (int index = 0; index < billListComboBox.getItemCount(); index++) {
+            if (Integer.valueOf(billId).equals(billIdFromListEntry(billListComboBox.getItemAt(index)))) return index;
+        }
+        return -1;
+    }
+
+    private void makeBillVisibleInList(int billId) throws SQLException {
+        for (int index = 0; index < billListComboBox.getItemCount(); index++) {
+            String entry = billListComboBox.getItemAt(index);
+            if (Integer.valueOf(billId).equals(billIdFromListEntry(entry))) return;
+        }
+        try (Connection con = MyClass.createConnection(); PreparedStatement statement = con.prepareStatement(
+                "SELECT customer_name FROM bills WHERE BillID = ?")) {
+            statement.setInt(1, billId);
+            try (ResultSet rows = statement.executeQuery()) {
+                if (!rows.next()) return;
+                customerNameComboBox.setSelectedItem(utils.TextNormalization.trimNullable(rows.getString("customer_name")));
+                setListOfBills();
+            }
+        }
+    }
+
+    private static String formatBillListEntry(Object billNumber, int billId, String customerName, Timestamp date) {
+        String number = billNumber == null ? "" : billNumber.toString().trim();
+        String billLabel = number.isEmpty() ? "Bill" : "Bill No. " + number;
+        String customer = customerName == null || customerName.isBlank() ? "No customer" : customerName;
+        String billDate = date == null ? "No date" : date.toLocalDateTime().toLocalDate()
+                .format(DateTimeFormatter.ofPattern("dd MMM yyyy"));
+        return billLabel + "  ·  " + customer + "  ·  " + billDate + "  [ID " + billId + "]";
     }
 
     public void loadBillData(JTable table, int billID) {
@@ -422,6 +504,7 @@ public class ViewCustomerBill extends JFrame {
                 model.setValueAt(remainingBalance.setScale(2, RoundingMode.HALF_UP), model.getRowCount() - 1, model.getColumnCount() - 1);
             }//showing the balances
             setBillID(billID);
+            selectBillInList(billID);
 
 
         } catch (SQLException e) {

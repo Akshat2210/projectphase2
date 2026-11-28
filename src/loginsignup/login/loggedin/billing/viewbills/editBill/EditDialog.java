@@ -20,12 +20,18 @@ public class EditDialog extends JDialog {
     private boolean goldRateEdited;
     private boolean recalculating;
     private final int billID;
+    private final Runnable savedCallback;
     // Original database values are kept outside the editable table, keyed by bill item ID.
     private final java.util.Map<Integer, java.util.Map<String, Object>> originalBillDetails = new java.util.LinkedHashMap<>();
     private final java.util.List<Integer> billItemIdsByModelRow = new java.util.ArrayList<>();
 
     public EditDialog(int billId) {
+        this(billId, () -> { });
+    }
+
+    public EditDialog(int billId, Runnable savedCallback) {
         this.billID = billId;
+        this.savedCallback = savedCallback == null ? () -> { } : savedCallback;
         setContentPane(contentPane);
         setModal(true);
         getRootPane().setDefaultButton(buttonOK);
@@ -303,6 +309,7 @@ public class EditDialog extends JDialog {
         if (table1.isEditing() && !table1.getCellEditor().stopCellEditing()) return;
         try {
             saveSaleBillChanges();
+            savedCallback.run();
             JOptionPane.showMessageDialog(this, "Bill changes saved.");
             dispose();
         } catch (IllegalArgumentException validation) {
