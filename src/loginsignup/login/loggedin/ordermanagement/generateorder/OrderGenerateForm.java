@@ -4,7 +4,6 @@ import mainpack.MyClass;
 import utils.DBStructure;
 import utils.CONSTANTS;
 import utils.LogUtils;
-import loginsignup.login.loggedin.processingmanagement.send.BrowserPdfPrint;
 
 import javax.swing.*;
 import javax.swing.event.TableModelEvent;
@@ -44,10 +43,12 @@ public class OrderGenerateForm extends JFrame {
     public static final int OTHER_DETAILS_INDEX = 5;
 
     Connection orderSlipConnectionObject;
-    Savepoint draftCreatedSavepoint;
+    Savepoint savepoint;
 
     Vector<Integer[]> listOfDisabledCells;
     private Vector<Integer> listOfDisabledColumn;
+    private boolean trySubmitPossible = true;
+    private boolean saveCommitted;
 
     public void fireTableRowChange() {
         DefaultTableModel model1 = (DefaultTableModel) orderSlipTable.getModel();
@@ -84,11 +85,12 @@ public class OrderGenerateForm extends JFrame {
                 if (orderSlipConnectionObject != null
                         && !orderSlipConnectionObject.isClosed()) {
                     orderSlipConnectionObject.rollback();
-                    orderSlipConnectionObject.close();
                 }
             } catch (SQLException ex) {
-                JOptionPane.showMessageDialog(OrderGenerateForm.this, ex.getMessage(),"error",JOptionPane.ERROR_MESSAGE);
+                JOptionPane.showMessageDialog(OrderGenerateForm.this, ex.getMessage(), "error", JOptionPane.ERROR_MESSAGE);
                 ex.printStackTrace();
+            } finally {
+                closeDraftConnection();
             }
             dispose();
             MyClass.inventorySelect.dispose();
@@ -101,32 +103,30 @@ public class OrderGenerateForm extends JFrame {
             }
         });
         resetFormButton.addActionListener(e -> {
+            if (!trySubmitPossible || saveCommitted) return;
             int answer = JOptionPane.showConfirmDialog(OrderGenerateForm.this, "are you sure you want to reset the form, data will be lost?");
             if (answer != JOptionPane.YES_OPTION) return;
             try {
                 if (orderSlipConnectionObject != null && !orderSlipConnectionObject.isClosed()) {
                     orderSlipConnectionObject.rollback();
-                    orderSlipConnectionObject.close();
                 }
             } catch (SQLException ex) {
                 JOptionPane.showMessageDialog(OrderGenerateForm.this,
                         "Could not discard the current draft: " + ex.getMessage(),
                         "Reset failed", JOptionPane.ERROR_MESSAGE);
+                blockUncertainSubmission(ex);
                 return;
+            } finally {
+                closeDraftConnection();
             }
             dispose();
-            Vector<String> vector1 = new Vector(List.of(new String[]{String.valueOf(OrderGenerateForm.this.getX()), String.valueOf(OrderGenerateForm.this.getY()), String.valueOf(OrderGenerateForm.this.getWidth()), String.valueOf(OrderGenerateForm.this.getHeight())}));
-            Vector<String> vector2 = new Vector(List.of(String.valueOf(MyClass.inventorySelect.getX()), String.valueOf(MyClass.inventorySelect.getY()), String.valueOf(MyClass.inventorySelect.getWidth()), String.valueOf(MyClass.inventorySelect.getHeight())));
-            Vector<Vector> vector = new Vector<>();
-            vector.add(vector1);
-            vector.add(vector2);
-            LogUtils.generateVectorLog(vector, "coordinates");
             MyClass.inventorySelect.dispose();
             MyClass.orderGenerateForm = new OrderGenerateForm();
             MyClass.orderGenerateForm.init();
             MyClass.orderGenerateForm.setVisible(true);
         });
         submitButton.addActionListener(e -> {
+            if (!trySubmitPossible || saveCommitted) return;
             if (orderSlipTable.isEditing() && !orderSlipTable.getCellEditor().stopCellEditing()) {
                 JOptionPane.showMessageDialog(this, "Finish editing the current item first.");
                 return;
@@ -137,67 +137,62 @@ public class OrderGenerateForm extends JFrame {
                 JOptionPane.showMessageDialog(MyClass.orderGenerateForm, "please select a customer name", "incomplete information", JOptionPane.ERROR_MESSAGE);
                 return;
             }
-            String uniqueID = "";
-
-            uniqueID = LogUtils.generateInventorySnapShot("BEFORE", "");
-            LogUtils.generateVectorLog(model.getDataVector(), "ORDERSLIP");
-
-            if (pushSlipData() == CONSTANTS.SUCCESS_CODE && updateInventory() == CONSTANTS.SUCCESS_CODE) {
-                try {
-                    orderSlipConnectionObject.commit();
-                    // Sequential: export only after commit, before the old form is cleared.
-                    try {
-                        savedPdf = OrderSlipPdf.save(orderSlipConnectionObject, getSlipID(),
-                                currentDatabase, java.nio.file.Paths.get("data"));
-                    } catch (Exception pdfError) {
-                        JOptionPane.showMessageDialog(this,
-                                "Order slip " + getSlipID() + " is saved, but its PDF could not be created.\n"
-                                        + pdfError.getMessage() + "\nDo not submit the order again.",
-                                "Order saved - PDF not saved", JOptionPane.WARNING_MESSAGE);
-                    }
-                    JOptionPane.showMessageDialog(this, "Order has been updated successfully", "success", JOptionPane.INFORMATION_MESSAGE);
-                    try {
-                        orderSlipConnectionObject.close();
-                    } catch (SQLException ex) {
-                        JOptionPane.showMessageDialog(MyClass.orderGenerateForm, "Could not close connection", "error", JOptionPane.ERROR_MESSAGE);
-                        throw new RuntimeException(ex);
-                    }
-                    dispose();
-                    MyClass.inventorySelect.dispose();
-                    MyClass.orderGenerateForm = new OrderGenerateForm();
-                    MyClass.orderGenerateForm.init();
-                    MyClass.orderGenerateForm.setVisible(true);
-                } catch (SQLException ex) {
-                    JOptionPane.showMessageDialog(MyClass.orderGenerateForm, "transaction commit faliur", "error", JOptionPane.ERROR_MESSAGE);
-                    throw new RuntimeException(ex);
-                }
-            } else {
-                try {
-                    orderSlipConnectionObject.rollback(draftCreatedSavepoint);
-                } catch (SQLException ex) {
-                    JOptionPane.showMessageDialog(MyClass.orderGenerateForm, "roll back failed", "error", JOptionPane.ERROR_MESSAGE);
-                    throw new RuntimeException(ex);
-                }
-
+            try {
+                insertData();
+            } catch (RollBackFailedException ex) {
+                blockUncertainSubmission(ex);
+                return;
+            } catch (CommitFailedException ex) {
+                blockUncertainSubmission(ex);
+                return;
+            } catch (SQLException ex) {
+                LogUtils.logError(ex);
+                JOptionPane.showMessageDialog(this,
+                        "The order was not saved. Changes were rolled back.\nYou may correct the problem and try again.\n" + ex.getMessage(),
+                        "Order not saved", JOptionPane.ERROR_MESSAGE);
+                return;
+            } catch (IllegalArgumentException ex) {
+                JOptionPane.showMessageDialog(this, ex.getMessage(), "Invalid slip data", JOptionPane.ERROR_MESSAGE);
+                return;
             }
-            LogUtils.generateInventorySnapShot("AFTER", uniqueID);
-            // Open only after the replacement form is visible, so it cannot steal browser focus.
+
+            // Saving is already confirmed. PDF/cleanup errors must never allow another submit.
+            submitButton.setEnabled(false);
+            try {
+                savedPdf = OrderSlipPdf.save(orderSlipConnectionObject, getSlipID(),
+                        currentDatabase, java.nio.file.Paths.get("data"));
+            } catch (Exception pdfError) {
+                LogUtils.logError(pdfError);
+                JOptionPane.showMessageDialog(this,
+                        "Order slip " + getSlipID() + " is saved, but its PDF could not be created.\n"
+                                + pdfError.getMessage() + "\nDo not submit the order again.",
+                        "Order saved - PDF not saved", JOptionPane.WARNING_MESSAGE);
+            }
+            closeDraftConnection();
+            JOptionPane.showMessageDialog(this, "Order slip " + getSlipID() + " saved successfully.");
+            dispose();
+            if (MyClass.inventorySelect != null) MyClass.inventorySelect.dispose();
+            MyClass.orderGenerateForm = new OrderGenerateForm();
+            MyClass.orderGenerateForm.init();
+            MyClass.orderGenerateForm.setVisible(true);
             if (savedPdf != null) {
                 try {
-                    BrowserPdfPrint.openPrintDialog(savedPdf);
+                    loginsignup.login.loggedin.processingmanagement.send.BrowserPdfPrint.openPrintDialog(savedPdf);
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
                     JOptionPane.showMessageDialog(MyClass.orderGenerateForm,
-                            "The order and PDF are saved. Open the PDF and press Ctrl+P.\n" + savedPdf,
+                            "Order and PDF saved. Open this PDF to print:\n" + savedPdf,
                             "Printing interrupted", JOptionPane.WARNING_MESSAGE);
                 } catch (java.io.IOException printError) {
+                    LogUtils.logError(printError);
                     JOptionPane.showMessageDialog(MyClass.orderGenerateForm,
-                            "The order and PDF are saved.\n" + printError.getMessage() + "\nPDF: " + savedPdf,
-                            "Open PDF for printing", JOptionPane.WARNING_MESSAGE);
+                            "Order and PDF saved.\n" + printError.getMessage() + "\nPDF: " + savedPdf,
+                            "Printing unavailable", JOptionPane.WARNING_MESSAGE);
                 }
             }
         });
         inventorySelectButton.addActionListener(e -> {
+            if (!trySubmitPossible || saveCommitted) return;
             if (MyClass.inventorySelect.isVisible()) return;
             MyClass.inventorySelect = new InventorySelect();
             MyClass.inventorySelect.init(OrderGenerateForm.this);
@@ -329,7 +324,7 @@ public class OrderGenerateForm extends JFrame {
 
 
         //---------------------------------------------order_slip_mmain table data below--------------------------------------------------
-        String insertMainQuery = "INSERT INTO " + ORDER_SLIPS_MAIN_TABLE + " (" + ORDER_SLIPS_MAIN_STATUS +") VALUES (?)";
+        String insertMainQuery = "INSERT INTO " + ORDER_SLIPS_MAIN_TABLE + " (" + ORDER_SLIPS_MAIN_STATUS + ") VALUES (?)";
         orderSlipConnectionObject = null;
         try {
             orderSlipConnectionObject = MyClass.createConnection();
@@ -337,13 +332,36 @@ public class OrderGenerateForm extends JFrame {
             try (PreparedStatement stmt = orderSlipConnectionObject.prepareStatement(insertMainQuery, Statement.RETURN_GENERATED_KEYS);) {
                 stmt.setInt(1, CONSTANTS.DRAFT_STATUS_CODE);
                 stmt.executeUpdate();
-                // Get the generated slip_id
+                try {
+                    savepoint = orderSlipConnectionObject.setSavepoint("draft_created");
+                } catch (SQLException savepointFailedException) {
+                    savepointFailedException.printStackTrace();
+                    JOptionPane.showMessageDialog(OrderGenerateForm.this, savepointFailedException.getMessage(), "ERROR", JOptionPane.ERROR_MESSAGE);
+                    try {
+                        orderSlipConnectionObject.rollback();
+                    } catch (SQLException rollbackFailedException) {
+                        JOptionPane.showMessageDialog(OrderGenerateForm.this, rollbackFailedException.getMessage(), "ERROR", JOptionPane.ERROR_MESSAGE);
+                    }
+                    try {
+                        orderSlipConnectionObject.close();
+                    } catch (SQLException closeConnectionFailException) {
+                        JOptionPane.showMessageDialog(OrderGenerateForm.this, closeConnectionFailException.getMessage(), "ERROR", JOptionPane.ERROR_MESSAGE);
+                    }
+                    dispose();
+                   int confirm= JOptionPane.showConfirmDialog(OrderGenerateForm.this,"try again to create an orderslip");
+                   if(confirm==JOptionPane.YES_OPTION) {
+                       MyClass.orderGenerateForm = new OrderGenerateForm();
+                       MyClass.orderGenerateForm.init();
+                       MyClass.orderGenerateForm.setVisible(true);
+                   }else backButton.doClick();
+
+                }
+
                 try (ResultSet rs = stmt.getGeneratedKeys()) {
                     if (rs.next()) {
                         setSlipID(rs.getInt(1));
                     } else setSlipID(-1);
                 }
-                draftCreatedSavepoint = orderSlipConnectionObject.setSavepoint("draft_created");
             }
         } catch (SQLException e) {
             dispose();
@@ -361,40 +379,40 @@ public class OrderGenerateForm extends JFrame {
         orderSlipTable.setModel(model);
     }
 
-    private int updateInventory() {
-        String query = "update " + INVENTORY_TABLE + " SET " + INVENTORY_TOTAL_QUANTITY + " =" + INVENTORY_TOTAL_QUANTITY + "- ? WHERE " + INVENTORY_DESIGN_ID + " = ?";
 
-        try (PreparedStatement updateInventoryStatement = orderSlipConnectionObject.prepareStatement(query)) {
-            for (int i = 0; i < orderSlipTable.getRowCount() - 1; i++) {
-                updateInventoryStatement.setInt(1, parseInt(orderSlipTable.getValueAt(i, QUANTITY_INDEX)));
-                updateInventoryStatement.setString(2, utils.TextNormalization.trimToEmpty(orderSlipTable.getValueAt(i, DESIGN_ID_INDEX)));
-                updateInventoryStatement.addBatch();
-            }
-            updateInventoryStatement.executeBatch();
-            return CONSTANTS.SUCCESS_CODE;
-        } catch (SQLException e) {
-            JOptionPane.showMessageDialog(this, e.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
-            return CONSTANTS.SQL_ERROR;
+    public void insertData() throws SQLException {
+        if (!trySubmitPossible || saveCommitted) throw new IllegalArgumentException("This draft cannot be submitted again.");
+        if (!isSlipValid() || orderSlipTable.getRowCount() <= 1) {
+            throw new IllegalArgumentException("Enter valid slip items before saving.");
         }
-
-    }
-
-    public int pushSlipData() {
+        if (dateComboBox.getSelectedItem() == null || orderSlipTypeComboBox.getSelectedItem() == null
+                || customerNameComboBox.getSelectedIndex() <= 0) {
+            throw new IllegalArgumentException("Select a customer, order type and date.");
+        }
+        // Parse before starting writes so invalid dates leave the draft untouched.
+        java.sql.Timestamp timestamp;
+        try {
+            timestamp = java.sql.Timestamp.valueOf(LocalDateTime.parse(
+                    utils.TextNormalization.trimToEmpty(dateComboBox.getSelectedItem()) + " 00:00:00",
+                    DateTimeFormatter.ofPattern("dd-MM-yy HH:mm:ss")));
+        } catch (java.time.DateTimeException invalidDate) {
+            throw new IllegalArgumentException("Select a valid slip date.", invalidDate);
+        }
+        boolean commitStarted = false;
         DefaultTableModel model = (DefaultTableModel) orderSlipTable.getModel();
         int rowCount = model.getRowCount();
-        String updateOrderSlipsMainTableQuery = "update " + ORDER_SLIPS_MAIN_TABLE + " set " + ORDER_SLIPS_CREATED_AT + "=?, " + ORDER_SLIPS_MAIN_SLIP_TYPE + "=?,"+ORDER_SLIPS_MAIN_CUSTOMER_NAME+"=? where " + ORDER_SLIPS_MAIN_SLIP_ID + "=?";
+        String updateOrderSlipsMainTableQuery = "update " + ORDER_SLIPS_MAIN_TABLE + " set " + ORDER_SLIPS_CREATED_AT + "=?, " + ORDER_SLIPS_MAIN_SLIP_TYPE + "=?," + ORDER_SLIPS_MAIN_CUSTOMER_NAME + "=? where " + ORDER_SLIPS_MAIN_SLIP_ID + "=?";
         String slipDataInsertQuery = "INSERT INTO " + ORDER_SLIPS_TABLE + " (" + ORDER_SLIPS_SLIP_TYPE + ", " + ORDER_SLIPS_CUSTOMER_NAME + ", " + ORDER_SLIPS_SLIP_ID + ", " + ORDER_SLIPS_DESIGN_ID + ", " + ORDER_SLIPS_ITEM_NAME + ", " + ORDER_SLIPS_QUANTITY + ", " + ORDER_SLIPS_PLATING_GRAMS + ", "
                 + ORDER_SLIPS_RAW_MATERIAL_PRICE + ", " + ORDER_SLIPS_OTHER_DETAILS + ", " + ORDER_SLIPS_SNO + "," + ORDER_SLIPS_CREATED_AT + ") " + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         String updateSlipStatusQuery = "update " + ORDER_SLIPS_MAIN_TABLE + " SET " + ORDER_SLIPS_MAIN_STATUS + " = ? WHERE " + ORDER_SLIPS_MAIN_SLIP_ID + " = ?";
+        String updateInventoryQuery = "update " + INVENTORY_TABLE + " SET " + INVENTORY_TOTAL_QUANTITY + " =" + INVENTORY_TOTAL_QUANTITY + "- ? WHERE " + INVENTORY_DESIGN_ID + " = ?";
+
         try (PreparedStatement updateOrderSlipsMainTableStatement = orderSlipConnectionObject.prepareStatement(updateOrderSlipsMainTableQuery);
              PreparedStatement slipDataStatement = orderSlipConnectionObject.prepareStatement(slipDataInsertQuery);
-             PreparedStatement updateSlipStatusStatement = orderSlipConnectionObject.prepareStatement(updateSlipStatusQuery)
+             PreparedStatement updateSlipStatusStatement = orderSlipConnectionObject.prepareStatement(updateSlipStatusQuery);
+             PreparedStatement updateInventoryStatement = orderSlipConnectionObject.prepareStatement(updateInventoryQuery)
         ) {
-            if (!isSlipValid()) {
-                JOptionPane.showMessageDialog(this, "Invalid Slip Data!", "Error", JOptionPane.ERROR_MESSAGE);
-                return CONSTANTS.FAIL_CODE;
-            }
-            java.sql.Timestamp timestamp = java.sql.Timestamp.valueOf(LocalDateTime.parse(utils.TextNormalization.trimToEmpty(dateComboBox.getSelectedItem()) + " 00:00:00", DateTimeFormatter.ofPattern("dd-MM-yy HH:mm:ss")));
+
             updateOrderSlipsMainTableStatement.setTimestamp(1, timestamp);
             updateOrderSlipsMainTableStatement.setString(2, utils.TextNormalization.trimToEmpty(orderSlipTypeComboBox.getSelectedItem()));
             updateOrderSlipsMainTableStatement.setString(3, utils.TextNormalization.trimToEmpty(customerNameComboBox.getSelectedItem()));
@@ -436,16 +454,72 @@ public class OrderGenerateForm extends JFrame {
             updateSlipStatusStatement.setInt(1, CONSTANTS.COMMITED_STATUS_CODE);
             updateSlipStatusStatement.setInt(2, getSlipID());
             updateSlipStatusStatement.executeUpdate();
-
-            return CONSTANTS.SUCCESS_CODE;
-        } catch (SQLException ex) {
-            JOptionPane.showMessageDialog(MyClass.orderGenerateForm, " error " + ex.getMessage());
-            ex.printStackTrace();
-            return CONSTANTS.SQL_ERROR;
+            for (int i = 0; i < orderSlipTable.getRowCount() - 1; i++) {
+                updateInventoryStatement.setInt(1, parseInt(orderSlipTable.getValueAt(i, QUANTITY_INDEX)));
+                updateInventoryStatement.setString(2, utils.TextNormalization.trimToEmpty(orderSlipTable.getValueAt(i, DESIGN_ID_INDEX)));
+                updateInventoryStatement.addBatch();
+            }
+            updateInventoryStatement.executeBatch();
+            commitStarted = true;
+            orderSlipConnectionObject.commit();
+            saveCommitted = true;
+            trySubmitPossible = false;
+        } catch (SQLException | RuntimeException failedInsertException) {
+            if (saveCommitted) {
+                // A statement close failed after commit returned successfully.
+                LogUtils.logError(failedInsertException);
+                return;
+            }
+            if (commitStarted) {
+                trySubmitPossible = false;
+                throw new CommitFailedException(failedInsertException);
+            }
+            try {
+                orderSlipConnectionObject.rollback(savepoint);
+            } catch (SQLException rollbackFailedException) {
+                failedInsertException.addSuppressed(rollbackFailedException);
+                trySubmitPossible = false;
+                throw new RollBackFailedException(failedInsertException);
+            }
+            if (failedInsertException instanceof SQLException sqlFailure) throw sqlFailure;
+            throw new SQLException("Could not save order data; draft rollback succeeded.", failedInsertException);
         }
-
     }
 
+    private void closeDraftConnection() {
+        if (orderSlipConnectionObject == null) return;
+        try {
+            orderSlipConnectionObject.close();
+        } catch (SQLException closeFailure) {
+            LogUtils.logError(closeFailure);
+        }
+    }
+
+    private void blockUncertainSubmission(SQLException failure) {
+        trySubmitPossible = false;
+        submitButton.setEnabled(false);
+        resetFormButton.setEnabled(false);
+        inventorySelectButton.setEnabled(false);
+        customerNameComboBox.setEnabled(false);
+        orderSlipTypeComboBox.setEnabled(false);
+        dateComboBox.setEnabled(false);
+        orderSlipTable.setEnabled(false);
+        if (MyClass.inventorySelect != null) MyClass.inventorySelect.dispose();
+        if (orderSlipConnectionObject != null) {
+            try {
+                orderSlipConnectionObject.abort(Runnable::run);
+            } catch (SQLException | RuntimeException abortFailure) {
+                failure.addSuppressed(abortFailure);
+            } finally {
+                closeDraftConnection();
+            }
+        }
+        LogUtils.logError(failure);
+        JOptionPane.showMessageDialog(this,
+                "The database did not confirm whether order slip " + getSlipID() + " was saved.\n"
+                        + "Do not enter it again until you check the slip and inventory quantities.",
+                "Order outcome uncertain", JOptionPane.ERROR_MESSAGE);
+    }
     private boolean isSlipValid() {
         int numberOfRows = orderSlipTable.getRowCount();
         for (int i = 0; i < numberOfRows - 1; i++) {
@@ -517,14 +591,15 @@ public class OrderGenerateForm extends JFrame {
         orderSlipTypeComboBox.setSelectedIndex(i);
     }
 
-    public void insertData(String designID, String name, Integer quantity, double plating, String jewelleryTasks,Integer row) {
-        if(row==null) row = orderSlipTable.getRowCount() - 1;
+    public void insertData(String designID, String name, Integer quantity, double plating, String jewelleryTasks, Integer row) {
+        if (!trySubmitPossible || saveCommitted) return;
+        if (row == null) row = orderSlipTable.getRowCount() - 1;
         DefaultTableModel model = (DefaultTableModel) orderSlipTable.getModel();
         if (designID != null) model.setValueAt(designID, row, DESIGN_ID_INDEX);
         if (name != null) model.setValueAt(name, row, ITEM_NAME_INDEX);
-        if(quantity!=null)model.setValueAt(quantity, row, QUANTITY_INDEX);
+        if (quantity != null) model.setValueAt(quantity, row, QUANTITY_INDEX);
         model.setValueAt(plating, row, PLATING_INDEX);
-        if(jewelleryTasks!=null) model.setValueAt(jewelleryTasks, row, OTHER_DETAILS_INDEX);
+        if (jewelleryTasks != null) model.setValueAt(jewelleryTasks, row, OTHER_DETAILS_INDEX);
     }
 
     public Integer getNumberOfTableRows() {
@@ -533,5 +608,15 @@ public class OrderGenerateForm extends JFrame {
 
     public void clickSubmitButton() {
         submitButton.doClick();
+    }
+    private static class RollBackFailedException extends SQLException {
+        RollBackFailedException(Throwable exception) {
+            super(exception);
+        }
+    }
+    private static class CommitFailedException extends SQLException {
+        CommitFailedException(Throwable exception) {
+            super("Order commit outcome is uncertain.", exception);
+        }
     }
 }
