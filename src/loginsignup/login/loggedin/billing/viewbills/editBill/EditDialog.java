@@ -19,6 +19,8 @@ public class EditDialog extends JDialog {
     private java.math.BigDecimal goldrate = java.math.BigDecimal.ZERO.setScale(2);
     private boolean goldRateEdited;
     private boolean recalculating;
+    private boolean trySubmitPossible = true;
+    private boolean saveCommitted;
     private final int billID;
     private final Runnable savedCallback;
     // Original database values are kept outside the editable table, keyed by bill item ID.
@@ -78,6 +80,7 @@ public class EditDialog extends JDialog {
             @Override public void changedUpdate(javax.swing.event.DocumentEvent e) { }
 
             private void textChanged() {
+                if (!trySubmitPossible || saveCommitted) return;
                 String text = goldRateField.getText().trim();
                 try {
                     goldrate = (text.isEmpty() ? java.math.BigDecimal.ZERO : new java.math.BigDecimal(text))
@@ -127,7 +130,7 @@ public class EditDialog extends JDialog {
     }
 
     private void recalculateBillRows() {
-        if (recalculating) return;
+        if (recalculating || !trySubmitPossible || saveCommitted) return;
         DefaultTableModel model = (DefaultTableModel) table1.getModel();
         recalculating = true;
         try {
@@ -306,32 +309,54 @@ public class EditDialog extends JDialog {
         }
     }
     private void onOK() {
+        if (!trySubmitPossible || saveCommitted) return;
         if (table1.isEditing() && !table1.getCellEditor().stopCellEditing()) return;
         try {
             saveSaleBillChanges();
-            savedCallback.run();
-            JOptionPane.showMessageDialog(this, "Bill changes saved.");
-            dispose();
+        } catch (RollBackFailedException failure) {
+            blockUncertainSubmission(failure);
+            return;
+        } catch (CommitFailedException failure) {
+            blockUncertainSubmission(failure);
+            return;
         } catch (IllegalArgumentException validation) {
             utils.LogUtils.logError(validation);
             JOptionPane.showMessageDialog(this, validation.getMessage(), "Cannot save bill", JOptionPane.ERROR_MESSAGE);
+            return;
         } catch (SQLException failure) {
             utils.LogUtils.logError(failure);
-            JOptionPane.showMessageDialog(this, "Could not save bill changes.\n" + failure.getMessage(),
+            JOptionPane.showMessageDialog(this,
+                    "Bill changes were not saved. You may correct the problem and retry.\n" + failure.getMessage(),
                     "Save failed", JOptionPane.ERROR_MESSAGE);
+            return;
         }
+        // Commit is confirmed. A refresh failure must not turn it into a failed save.
+        buttonOK.setEnabled(false);
+        try {
+            savedCallback.run();
+        } catch (RuntimeException refreshFailure) {
+            utils.LogUtils.logError(refreshFailure);
+            JOptionPane.showMessageDialog(this,
+                    "Bill " + billID + " was saved, but the view could not refresh. Reopen the bill.\n"
+                            + refreshFailure.getMessage(),
+                    "Bill saved - refresh failed", JOptionPane.WARNING_MESSAGE);
+            dispose();
+            return;
+        }
+        JOptionPane.showMessageDialog(this, "Bill " + billID + " changes saved.");
+        dispose();
     }
-
     /**
      * Applies an edit as one sale-bill transaction.  The old effects are removed
      * first, then the edited effects are applied, so stock, order quantities,
      * balances, journals and bill details cannot be committed independently.
      */
     private void saveSaleBillChanges() throws SQLException {
+        if (!trySubmitPossible || saveCommitted) throw new IllegalArgumentException("This edit cannot be submitted again.");
         java.util.List<EditedLine> editedLines = readEditedLines();
+        boolean commitStarted = false;
 
         try (Connection connection = MyClass.createConnection()) {
-            boolean originalAutoCommit = connection.getAutoCommit();
             try {
                 connection.setAutoCommit(false);
                 BillHeader oldHeader = lockSaleBill(connection);
@@ -348,17 +373,82 @@ public class EditDialog extends JDialog {
                 updateCustomerBalance(connection, oldHeader.customerName(), editedTotal.subtract(oldTotal));
                 updateSaleJournal(connection, editedTotal);
                 updateBillDetails(connection, editedLines);
+                commitStarted = true;
                 connection.commit();
+                saveCommitted = true;
+                trySubmitPossible = false;
             } catch (SQLException | RuntimeException failure) {
                 utils.LogUtils.logError(failure);
-                connection.rollback();
-                throw failure;
-            } finally {
-                connection.setAutoCommit(originalAutoCommit);
+                if (commitStarted) {
+                    trySubmitPossible = false;
+                    closeUncertainConnection(connection, failure);
+                    throw new CommitFailedException(failure);
+                }
+                try {
+                    connection.rollback();
+                } catch (SQLException | RuntimeException rollbackFailure) {
+                    utils.LogUtils.logError(rollbackFailure);
+                    failure.addSuppressed(rollbackFailure);
+                    trySubmitPossible = false;
+                    closeUncertainConnection(connection, failure);
+                    throw new RollBackFailedException(failure);
+                }
+                if (failure instanceof SQLException sqlFailure) throw sqlFailure;
+                throw new SQLException("Bill edit failed; rollback was confirmed.", failure);
+            }
+            // Do not restore auto-commit on an uncertain session. The local lease closes below.
+        } catch (SQLException | RuntimeException saveOrCloseFailure) {
+            if (saveCommitted) {
+                // Connection cleanup failed after commit was confirmed: preserve success.
+                utils.LogUtils.logError(saveOrCloseFailure);
+                return;
+            }
+            throw saveOrCloseFailure;
+        }
+    }
+
+    private void closeUncertainConnection(Connection connection, Exception failure) {
+        try {
+            connection.abort(Runnable::run);
+        } catch (SQLException | RuntimeException abortFailure) {
+            utils.LogUtils.logError(abortFailure);
+            failure.addSuppressed(abortFailure);
+        } finally {
+            try {
+                connection.close();
+            } catch (SQLException | RuntimeException closeFailure) {
+                utils.LogUtils.logError(closeFailure);
+                failure.addSuppressed(closeFailure);
             }
         }
     }
 
+    private void blockUncertainSubmission(SQLException failure) {
+        trySubmitPossible = false;
+        buttonOK.setEnabled(false);
+        table1.setEnabled(false);
+        goldRateField.setEnabled(false);
+        customerNameComboBox.setEnabled(false);
+        dateComboBox.setEnabled(false);
+        typeComboBox.setEnabled(false);
+        utils.LogUtils.logError(failure);
+        JOptionPane.showMessageDialog(this,
+                "The database did not confirm whether changes to bill " + billID + " were saved.\n"
+                        + "Do not retry this edit until you reopen and check the bill, stock and accounting entries.",
+                "Bill edit outcome uncertain", JOptionPane.ERROR_MESSAGE);
+    }
+
+    private static class RollBackFailedException extends SQLException {
+        RollBackFailedException(Throwable cause) {
+            super("Bill edit rollback failed; outcome is uncertain.", cause);
+        }
+    }
+
+    private static class CommitFailedException extends SQLException {
+        CommitFailedException(Throwable cause) {
+            super("Bill edit commit outcome is uncertain.", cause);
+        }
+    }
     private java.util.List<EditedLine> readEditedLines() {
         if (table1.getRowCount() == 0) throw new IllegalArgumentException("A bill must contain at least one item.");
         if (billItemIdsByModelRow.size() != table1.getRowCount()) {
