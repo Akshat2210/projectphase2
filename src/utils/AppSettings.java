@@ -77,6 +77,7 @@ public final class AppSettings {
             // Never overwrite damaged JSON with fallback defaults when saving a personal setting.
             updated = readSettings();
         } catch (IllegalArgumentException invalid) {
+            utils.LogUtils.logError(invalid);
             throw new IOException("Cannot save settings: " + invalid.getMessage(), invalid);
         }
         Map<String, Object> users = object(updated.get("users"), "users");
@@ -92,6 +93,7 @@ public final class AppSettings {
         try {
             return readSettings();
         } catch (IOException | IllegalArgumentException | SecurityException failure) {
+            utils.LogUtils.logError(failure);
             System.err.println("Could not load " + FILE + ": " + failure.getMessage() + ". Using PDF defaults.");
             return freshSettings();
         }
@@ -103,7 +105,9 @@ public final class AppSettings {
             try {
                 Files.writeString(FILE, json(fresh, 0) + "\n", StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW);
                 return fresh;
-            } catch (FileAlreadyExistsException existing) { /* Read the existing file below. */ }
+            } catch (FileAlreadyExistsException existing) {
+                utils.LogUtils.logError(existing);
+                 /* Read the existing file below. */ }
         }
         String text = Files.readString(FILE, StandardCharsets.UTF_8);
         if (text.startsWith("\uFEFF")) text = text.substring(1);
@@ -152,6 +156,7 @@ public final class AppSettings {
             try {
                 Files.move(temporary, FILE, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             } catch (AtomicMoveNotSupportedException unsupported) {
+                utils.LogUtils.logError(unsupported);
                 Files.move(temporary, FILE, StandardCopyOption.REPLACE_EXISTING);
             }
         } finally {
@@ -218,7 +223,9 @@ public final class AppSettings {
             if (!number.lookingAt()) throw bad();
             offset = number.end();
             try { return new BigDecimal(number.group()); }
-            catch (NumberFormatException failure) { throw bad(); }
+            catch (NumberFormatException failure) {
+                utils.LogUtils.logError(failure);
+                 throw bad(); }
         }
         private String string() {
             if (!take('"')) throw bad();

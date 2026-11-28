@@ -68,6 +68,7 @@ public class DataDeletion extends JFrame {
                 model.addElement(result.getString("SCHEMA_NAME"));
             }
         } catch (SQLException exception) {
+            utils.LogUtils.logError(exception);
             JOptionPane.showMessageDialog(this, "Could not load databases: " + exception.getMessage(),
                     "Error", JOptionPane.ERROR_MESSAGE);
         }
@@ -116,6 +117,7 @@ public class DataDeletion extends JFrame {
         final char[] recoveryPassword;
         try { recoveryPassword = ProtectedDeletionBackup.recoveryPassword(); }
         catch (java.io.IOException exception) {
+            utils.LogUtils.logError(exception);
             JOptionPane.showMessageDialog(this, "Could not prepare the recovery password: " + exception.getMessage(),
                     "Deletion blocked", JOptionPane.ERROR_MESSAGE);
             return;
@@ -151,6 +153,7 @@ public class DataDeletion extends JFrame {
                 copied[0] = true;
                 copyPasswordButton.setText("Password copied — save it somewhere safe");
             } catch (RuntimeException exception) {
+                utils.LogUtils.logError(exception);
                 copied[0] = false;
                 JOptionPane.showMessageDialog(this, "Could not copy the password. Deletion remains blocked.");
             }
@@ -199,6 +202,7 @@ public class DataDeletion extends JFrame {
                         new SimpleDateFormat("dd MMM yyyy").format(selectedDate) +
                         ". Account balances and stock have been carried forward.\nEncrypted backup: " + backup);
             } catch (Exception exception) {
+                utils.LogUtils.logError(exception);
                 JOptionPane.showMessageDialog(this, "Deletion failed: " + exception.getMessage(),
                         "Error", JOptionPane.ERROR_MESSAGE);
             }
@@ -311,9 +315,11 @@ public class DataDeletion extends JFrame {
                 connection.commit();
                 return backup;
             } catch (Exception exception) {
+                utils.LogUtils.logError(exception);
                 try {
                     connection.rollback();
                 } catch (SQLException rollbackFailure) {
+                    utils.LogUtils.logError(rollbackFailure);
                     exception.addSuppressed(rollbackFailure);
                 }
                 throw exception;

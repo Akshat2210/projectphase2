@@ -98,7 +98,9 @@ public class RecieveDiary extends JFrame {
                         customerFilter.setModel(new DefaultComboBoxModel<>(filters.customers.toArray(new String[0])));
                     } finally { updatingModels = false; }
                     loaded = true; godownComboBox.setEnabled(true); customerFilter.setEnabled(true); loadEntries();
-                } catch (Exception e) { showError(e); }
+                } catch (Exception e) {
+                    utils.LogUtils.logError(e);
+                     showError(e); }
             }
         }.execute();
     }
@@ -135,7 +137,9 @@ public class RecieveDiary extends JFrame {
                     lotComboBox.setEnabled(customer == null && !entries.isEmpty()); updateNavigation();
                     if (entries.isEmpty()) message("No receive entries found.");
                     else loadData(customer == null ? entries.get(0).id : null, customer);
-                } catch (Exception e) { showError(e); }
+                } catch (Exception e) {
+                    utils.LogUtils.logError(e);
+                     showError(e); }
             }
         }.execute();
     }
@@ -198,7 +202,9 @@ public class RecieveDiary extends JFrame {
             }
             protected void done() {
                 if (closed || request != dataRequest) return;
-                try { displayEntries(get()); } catch (Exception e) { showError(e); }
+                try { displayEntries(get()); } catch (Exception e) {
+                    utils.LogUtils.logError(e);
+                     showError(e); }
             }
         }.execute();
     }

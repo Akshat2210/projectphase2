@@ -75,6 +75,7 @@ public class OrderGenerateForm extends JFrame {
             try {
                 oldQuantity = parseInt(defaultTableModel.getValueAt(row, QUANTITY_INDEX));
             } catch (NumberFormatException e) {
+                utils.LogUtils.logError(e);
                 oldQuantity = 0;
             }
             oldDesignID = utils.TextNormalization.trimToEmpty(model.getValueAt(row, DESIGN_ID_INDEX));
@@ -87,6 +88,7 @@ public class OrderGenerateForm extends JFrame {
                     orderSlipConnectionObject.rollback();
                 }
             } catch (SQLException ex) {
+                utils.LogUtils.logError(ex);
                 JOptionPane.showMessageDialog(OrderGenerateForm.this, ex.getMessage(), "error", JOptionPane.ERROR_MESSAGE);
                 ex.printStackTrace();
             } finally {
@@ -111,6 +113,7 @@ public class OrderGenerateForm extends JFrame {
                     orderSlipConnectionObject.rollback();
                 }
             } catch (SQLException ex) {
+                utils.LogUtils.logError(ex);
                 JOptionPane.showMessageDialog(OrderGenerateForm.this,
                         "Could not discard the current draft: " + ex.getMessage(),
                         "Reset failed", JOptionPane.ERROR_MESSAGE);
@@ -140,9 +143,11 @@ public class OrderGenerateForm extends JFrame {
             try {
                 insertData();
             } catch (RollBackFailedException ex) {
+                utils.LogUtils.logError(ex);
                 blockUncertainSubmission(ex);
                 return;
             } catch (CommitFailedException ex) {
+                utils.LogUtils.logError(ex);
                 blockUncertainSubmission(ex);
                 return;
             } catch (SQLException ex) {
@@ -152,6 +157,7 @@ public class OrderGenerateForm extends JFrame {
                         "Order not saved", JOptionPane.ERROR_MESSAGE);
                 return;
             } catch (IllegalArgumentException ex) {
+                utils.LogUtils.logError(ex);
                 JOptionPane.showMessageDialog(this, ex.getMessage(), "Invalid slip data", JOptionPane.ERROR_MESSAGE);
                 return;
             }
@@ -179,6 +185,7 @@ public class OrderGenerateForm extends JFrame {
                 try {
                     loginsignup.login.loggedin.processingmanagement.send.BrowserPdfPrint.openPrintDialog(savedPdf);
                 } catch (InterruptedException interrupted) {
+                    utils.LogUtils.logError(interrupted);
                     Thread.currentThread().interrupt();
                     JOptionPane.showMessageDialog(MyClass.orderGenerateForm,
                             "Order and PDF saved. Open this PDF to print:\n" + savedPdf,
@@ -236,12 +243,14 @@ public class OrderGenerateForm extends JFrame {
                 try {
                     quantity = parseInt(model.getValueAt(row, QUANTITY_INDEX));
                 } catch (NumberFormatException ex) {
+                    utils.LogUtils.logError(ex);
                     quantity = 0;
                 }
                 String cellContent;
                 try {
                     cellContent = utils.TextNormalization.trimToEmpty(model.getValueAt(row, column));
                 } catch (ArrayIndexOutOfBoundsException ex) {
+                    utils.LogUtils.logError(ex);
                     ex.printStackTrace();
                     addModelListeners(listeners, model);
                     return;
@@ -275,6 +284,7 @@ public class OrderGenerateForm extends JFrame {
                     try {
                         rawPrice = parseDouble((model.getValueAt(row, RAW_MATERIAL_COST_INDEX)));
                     } catch (NumberFormatException ex) {
+                        utils.LogUtils.logError(ex);
                         rawPrice = 0;
                     }
                     model.setValueAt(rawPrice == 0 ? "" : rawPrice, row, RAW_MATERIAL_COST_INDEX);
@@ -285,6 +295,7 @@ public class OrderGenerateForm extends JFrame {
                         plating = new BigDecimal(utils.TextNormalization.trimToEmpty(model.getValueAt(row, PLATING_INDEX)))
                                 .setScale(3, RoundingMode.HALF_UP);
                     } catch (NumberFormatException ex) {
+                        utils.LogUtils.logError(ex);
                         plating = BigDecimal.ZERO;
                     }
                     model.setValueAt(plating.signum() == 0 ? "" : plating, row, PLATING_INDEX);
@@ -319,6 +330,7 @@ public class OrderGenerateForm extends JFrame {
                 while (rs.next()) orderSlipType.add(utils.TextNormalization.trimNullable(rs.getString("type_name")));
             }
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             throw new RuntimeException(e);
         }
 
@@ -335,16 +347,19 @@ public class OrderGenerateForm extends JFrame {
                 try {
                     savepoint = orderSlipConnectionObject.setSavepoint("draft_created");
                 } catch (SQLException savepointFailedException) {
+                    utils.LogUtils.logError(savepointFailedException);
                     savepointFailedException.printStackTrace();
                     JOptionPane.showMessageDialog(OrderGenerateForm.this, savepointFailedException.getMessage(), "ERROR", JOptionPane.ERROR_MESSAGE);
                     try {
                         orderSlipConnectionObject.rollback();
                     } catch (SQLException rollbackFailedException) {
+                        utils.LogUtils.logError(rollbackFailedException);
                         JOptionPane.showMessageDialog(OrderGenerateForm.this, rollbackFailedException.getMessage(), "ERROR", JOptionPane.ERROR_MESSAGE);
                     }
                     try {
                         orderSlipConnectionObject.close();
                     } catch (SQLException closeConnectionFailException) {
+                        utils.LogUtils.logError(closeConnectionFailException);
                         JOptionPane.showMessageDialog(OrderGenerateForm.this, closeConnectionFailException.getMessage(), "ERROR", JOptionPane.ERROR_MESSAGE);
                     }
                     dispose();
@@ -364,11 +379,13 @@ public class OrderGenerateForm extends JFrame {
                 }
             }
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             dispose();
             MyClass.orderScreen.setVisible(true);
             try {
                 orderSlipConnectionObject.close();
             } catch (SQLException ex) {
+                utils.LogUtils.logError(ex);
                 JOptionPane.showMessageDialog(this, ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
                 throw new RuntimeException(ex);
             }
@@ -396,6 +413,7 @@ public class OrderGenerateForm extends JFrame {
                     utils.TextNormalization.trimToEmpty(dateComboBox.getSelectedItem()) + " 00:00:00",
                     DateTimeFormatter.ofPattern("dd-MM-yy HH:mm:ss")));
         } catch (java.time.DateTimeException invalidDate) {
+            utils.LogUtils.logError(invalidDate);
             throw new IllegalArgumentException("Select a valid slip date.", invalidDate);
         }
         boolean commitStarted = false;
@@ -431,6 +449,7 @@ public class OrderGenerateForm extends JFrame {
                 try {
                     otherDetails = utils.TextNormalization.stripTrailingToEmpty(model.getValueAt(i, OTHER_DETAILS_INDEX));
                 } catch (NullPointerException ex) {
+                    utils.LogUtils.logError(ex);
                     otherDetails = "";
                 }
                 String customerName = utils.TextNormalization.trimToEmpty(customerNameComboBox.getSelectedItem());
@@ -477,6 +496,7 @@ public class OrderGenerateForm extends JFrame {
             try {
                 orderSlipConnectionObject.rollback(savepoint);
             } catch (SQLException rollbackFailedException) {
+                utils.LogUtils.logError(rollbackFailedException);
                 failedInsertException.addSuppressed(rollbackFailedException);
                 trySubmitPossible = false;
                 throw new RollBackFailedException(failedInsertException);
@@ -509,6 +529,7 @@ public class OrderGenerateForm extends JFrame {
             try {
                 orderSlipConnectionObject.abort(Runnable::run);
             } catch (SQLException | RuntimeException abortFailure) {
+                utils.LogUtils.logError(abortFailure);
                 failure.addSuppressed(abortFailure);
             } finally {
                 closeDraftConnection();

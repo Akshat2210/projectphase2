@@ -105,6 +105,7 @@ public class advancesetting extends JFrame {
                 databaseListModel.addElement(resultSet.getString("SCHEMA_NAME"));
             }
         } catch (SQLException exception) {
+            utils.LogUtils.logError(exception);
             showDatabaseError("Could not load the database list", exception);
         }
     }
@@ -134,6 +135,7 @@ public class advancesetting extends JFrame {
                 loadingPermissions = false;
             }
         } catch (SQLException exception) {
+            utils.LogUtils.logError(exception);
             loadingPermissions = false;
             showDatabaseError("Could not load tables for '" + databaseName + "'", exception);
         }
@@ -158,6 +160,7 @@ public class advancesetting extends JFrame {
             saveTablePermissions(databaseName, event.getFirstRow(), event.getColumn());
             loadTables(databaseName);
         } catch (SQLException | IllegalArgumentException exception) {
+            utils.LogUtils.logError(exception);
             JOptionPane.showMessageDialog(this,
                     "Could not update table permissions. The screen will be refreshed with the actual saved permissions.\n"
                             + exception.getMessage(),

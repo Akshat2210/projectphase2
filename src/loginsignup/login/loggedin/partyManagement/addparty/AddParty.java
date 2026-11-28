@@ -91,6 +91,7 @@ public class AddParty extends JFrame {
                         throw new NumberFormatException();
                     }
                 } catch (NumberFormatException ex) {
+                    utils.LogUtils.logError(ex);
                 JOptionPane.showMessageDialog(AddParty.this,"please enter valid balance");
                 return;
                 }
@@ -124,6 +125,7 @@ public class AddParty extends JFrame {
 
                         con.commit();
                     } catch (SQLException ex) {
+                        utils.LogUtils.logError(ex);
                         con.rollback();
                         throw ex;
                     } finally {
@@ -132,10 +134,12 @@ public class AddParty extends JFrame {
                     JOptionPane.showMessageDialog(AddParty.this, "Party added successfully.");
                     reset();
                 } catch (SQLIntegrityConstraintViolationException ex) {
+                    utils.LogUtils.logError(ex);
 //                    throw new RuntimeException(ex);
                     JOptionPane.showMessageDialog(AddParty.this, "Part Name already exists");
                     ex.printStackTrace();
                 } catch (SQLException ex) {
+                    utils.LogUtils.logError(ex);
                     ex.printStackTrace();
                     JOptionPane.showMessageDialog(AddParty.this, ex.getMessage());
                     return;

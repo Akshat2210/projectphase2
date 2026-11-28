@@ -112,6 +112,7 @@ public class InventorySelect extends JFrame {
                 return;
             }
         } catch (NumberFormatException ex) {
+            utils.LogUtils.logError(ex);
             JOptionPane.showMessageDialog(InventorySelect.this, "please enter valid quantity");
             return;
         }
@@ -203,6 +204,7 @@ public class InventorySelect extends JFrame {
                 }
             }
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             e.printStackTrace();
 //            throw new RuntimeException(e);
         }

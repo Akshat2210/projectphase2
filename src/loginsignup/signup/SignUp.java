@@ -85,8 +85,10 @@ public class SignUp extends JFrame {
                 }
                 JOptionPane.showMessageDialog(this, "User created successfully.", "Success", JOptionPane.INFORMATION_MESSAGE);
             } catch (IllegalArgumentException | IOException error) {
+                utils.LogUtils.logError(error);
                 JOptionPane.showMessageDialog(this, error.getMessage(), "Signup not completed", JOptionPane.ERROR_MESSAGE);
             } catch (SQLException error) {
+                utils.LogUtils.logError(error);
                 String message;
                 if (error.getErrorCode() == CONSTANTS.SQL_INVALID_CREDENTIALS_ERROR) {
                     message = "Root password is incorrect, or root access was denied.";

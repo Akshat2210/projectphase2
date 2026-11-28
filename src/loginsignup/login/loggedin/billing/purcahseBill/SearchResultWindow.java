@@ -99,6 +99,7 @@ public class SearchResultWindow extends JFrame {
             dataTable.revalidate();
             dataTable.repaint();
         } catch (SQLException exception) {
+            utils.LogUtils.logError(exception);
             JOptionPane.showMessageDialog(this, "Could not load inventory: " + exception.getMessage(),
                     "Inventory Error", JOptionPane.ERROR_MESSAGE);
         }
@@ -122,6 +123,7 @@ public class SearchResultWindow extends JFrame {
             purchaseBill.addInventoryItem(model.getValueAt(row, 0), model.getValueAt(row, 1),
                     model.getValueAt(row, 3), quantity);
         } catch (NumberFormatException exception) {
+            utils.LogUtils.logError(exception);
             JOptionPane.showMessageDialog(this, "Enter a whole quantity greater than zero.");
         }
     }

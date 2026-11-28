@@ -54,6 +54,7 @@ public class AddedTransactions extends JFrame {
             transactionTable.setModel(model);
 
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
 //            throw new RuntimeException(e);
             e.printStackTrace();
             return;

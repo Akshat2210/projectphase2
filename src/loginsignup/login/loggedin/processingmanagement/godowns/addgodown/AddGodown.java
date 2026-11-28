@@ -91,6 +91,7 @@ public class AddGodown extends JFrame {
                     loadParentGodowns();
                     godownName.requestFocusInWindow();
                 } catch (Exception exception) {
+                    utils.LogUtils.logError(exception);
                     JOptionPane.showMessageDialog(AddGodown.this,
                             "Could not add godown: " + exception.getMessage(),
                             "Godown not added",
@@ -139,6 +140,7 @@ public class AddGodown extends JFrame {
                         parentGodownComboBox.addItem(godown);
                     }
                 } catch (Exception exception) {
+                    utils.LogUtils.logError(exception);
                     JOptionPane.showMessageDialog(AddGodown.this,
                             "Could not load parent godowns: " + exception.getMessage(),
                             "Godowns unavailable",

@@ -51,6 +51,7 @@ public class ViewOrders extends JFrame {
                 if (rs.next()) selectedId = rs.getInt(1);
             }
         } catch (SQLException ex) {
+            utils.LogUtils.logError(ex);
             JOptionPane.showMessageDialog(this, "Could not load order slip: " + ex.getMessage());
             return;
         }
@@ -126,6 +127,7 @@ public class ViewOrders extends JFrame {
                 if (rs.next()) dateLabel.setText("date: " + rs.getString(1));
             }
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             e.printStackTrace();
             JOptionPane.showMessageDialog(this, "Error fetching bill details: " + e.getMessage());
         }
@@ -168,6 +170,7 @@ public class ViewOrders extends JFrame {
                     id = searchField.getText().contentEquals("") ? -1 : Integer.parseInt(searchField.getText().trim());
 
                 } catch (NumberFormatException ex) {
+                    utils.LogUtils.logError(ex);
                     JOptionPane.showMessageDialog(ViewOrders.this, "invalid number entered", "error", JOptionPane.ERROR_MESSAGE);
                     searchField.setText("");
                     return;
@@ -190,6 +193,7 @@ public class ViewOrders extends JFrame {
                         else return false;
                     }
                 } catch (SQLException e) {
+                    utils.LogUtils.logError(e);
                     throw new RuntimeException(e);
                 }
             }
@@ -208,6 +212,7 @@ public class ViewOrders extends JFrame {
                             java.nio.file.Paths.get("data"), orderSlipTable.getModel());
                 }
             } catch (Exception exportError) {
+                utils.LogUtils.logError(exportError);
                 printButton.setEnabled(true);
                 JOptionPane.showMessageDialog(this, "Could not save the order-slip PDF:\n" + exportError.getMessage(),
                         "PDF not saved", JOptionPane.ERROR_MESSAGE);
@@ -216,10 +221,12 @@ public class ViewOrders extends JFrame {
             try {
                 BrowserPdfPrint.openPrintDialog(pdf);
             } catch (InterruptedException interrupted) {
+                utils.LogUtils.logError(interrupted);
                 Thread.currentThread().interrupt();
                 JOptionPane.showMessageDialog(this, "PDF saved. Open it and press Ctrl+P.\n" + pdf,
                         "Printing interrupted", JOptionPane.WARNING_MESSAGE);
             } catch (java.io.IOException printError) {
+                utils.LogUtils.logError(printError);
                 JOptionPane.showMessageDialog(this, "PDF saved.\n" + printError.getMessage() + "\nPDF: " + pdf,
                         "Open PDF for printing", JOptionPane.WARNING_MESSAGE);
             } finally {
@@ -302,12 +309,14 @@ public class ViewOrders extends JFrame {
                         con.commit();
                         System.out.println("id ->" + idd + "deleted");
                     } catch (SQLException ex) {
+                        utils.LogUtils.logError(ex);
                         try {
                             if (con != null) con.rollback();
                             System.out.println("rollbacked");
                             ex.printStackTrace();
                             return;
                         } catch (SQLException exc) {
+                            utils.LogUtils.logError(exc);
                             JOptionPane.showMessageDialog(ViewOrders.this, "rollback error occured");
                             exc.printStackTrace();
                             return;
@@ -321,6 +330,7 @@ public class ViewOrders extends JFrame {
                             if (con != null) con.close();
 
                         } catch (SQLException ex) {
+                            utils.LogUtils.logError(ex);
                             JOptionPane.showMessageDialog(ViewOrders.this, "logs are saved in logs file contact the technical support");
                             ex.printStackTrace();
                             UtilityMethods.storeLogs(ex);
@@ -363,6 +373,7 @@ public class ViewOrders extends JFrame {
 
 
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             e.printStackTrace();
         }
         for (ActionListener pana : panas) panaTypeComboBox.addActionListener(pana);
@@ -395,6 +406,7 @@ public class ViewOrders extends JFrame {
             }
 
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             e.printStackTrace();
         }
 

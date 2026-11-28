@@ -61,8 +61,10 @@ public class settingscreen extends JFrame {
                 JOptionPane.showMessageDialog(this, "PDF font settings saved for " + user + ".");
                 return;
             } catch (java.text.ParseException | IllegalArgumentException invalid) {
+                utils.LogUtils.logError(invalid);
                 JOptionPane.showMessageDialog(this, "Enter a positive font scale in every field.");
             } catch (java.io.IOException | SecurityException failure) {
+                utils.LogUtils.logError(failure);
                 JOptionPane.showMessageDialog(this, "Could not save settings.\n" + failure.getMessage());
                 return;
             }

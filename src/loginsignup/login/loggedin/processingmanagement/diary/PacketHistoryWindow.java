@@ -59,6 +59,7 @@ public final class PacketHistoryWindow extends JDialog {
                     status.setText(rows.isEmpty() ? "No history found for this packet."
                             : "Complete item flow, including all forwarding branches and receive audits. * marks the selected packet. Receive counts are separate audit entries.");
                 } catch (Exception exception) {
+                    utils.LogUtils.logError(exception);
                     Throwable cause = exception.getCause() == null ? exception : exception.getCause();
                     status.setText("Could not load packet history.");
                     JOptionPane.showMessageDialog(PacketHistoryWindow.this, cause.getMessage(), "Packet history", JOptionPane.ERROR_MESSAGE);
@@ -96,6 +97,7 @@ public final class PacketHistoryWindow extends JDialog {
                             print.setEnabled(true);
                             try { get(); }
                             catch (Exception e) {
+                                utils.LogUtils.logError(e);
                                 Throwable cause = e.getCause() == null ? e : e.getCause();
                                 JOptionPane.showMessageDialog(PacketHistoryWindow.this,
                                         "The PDF is saved.\n" + cause.getMessage() + "\n\nPDF: " + pdf,
@@ -104,6 +106,7 @@ public final class PacketHistoryWindow extends JDialog {
                         }
                     }.execute();
                 } catch (Exception e) {
+                    utils.LogUtils.logError(e);
                     print.setEnabled(true);
                     Throwable cause = e.getCause() == null ? e : e.getCause();
                     JOptionPane.showMessageDialog(PacketHistoryWindow.this, "Could not create packet history PDF:\n" + cause.getMessage(),

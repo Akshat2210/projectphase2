@@ -129,6 +129,7 @@ public class LedgerWindow extends JFrame {
                 if (date != null) journalDateFilter.addItem(date.toLocalDate().toString());
             }
         } catch (SQLException exception) {
+            utils.LogUtils.logError(exception);
             JOptionPane.showMessageDialog(this, "Could not load journal dates: " + exception.getMessage());
         }
     }
@@ -171,6 +172,7 @@ class GetData {
                 return model;
             }
         } catch (SQLException exception) {
+            utils.LogUtils.logError(exception);
             JOptionPane.showMessageDialog(window, "Could not load journal entries: " + exception.getMessage());
             return null;
         }
@@ -226,6 +228,7 @@ class GetData {
                         try {
                             values[DATE_COLUMN_INDEX] = LocalDate.parse(dateValue, DateTimeFormatter.ofPattern("yyyy-MM-dd")).format(DateTimeFormatter.ofPattern("dd-MM-yy"));
                         } catch (java.time.format.DateTimeParseException e) {
+                            utils.LogUtils.logError(e);
                             values[DATE_COLUMN_INDEX] = LocalDate.parse(dateValue, DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")).format(DateTimeFormatter.ofPattern("dd-MM-yy"));
                         }
                     } else values[DATE_COLUMN_INDEX] = "";
@@ -286,6 +289,7 @@ class GetData {
                 tableModel.addRow(values);
             }
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             e.printStackTrace();
             JOptionPane.showMessageDialog(ledgerWindow, "error: " + e.getMessage());
             return null;
@@ -346,6 +350,7 @@ class GetData {
             }
             return tableModel;
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             JOptionPane.showMessageDialog(ledgerWindow, "Could not fetch account ledger: " + e.getMessage());
             return null;
         }
@@ -418,6 +423,7 @@ class GetData {
             });
             return tableModel;
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             JOptionPane.showMessageDialog(ledgerWindow, "Could not fetch cashbook: " + e.getMessage());
             return null;
         }
@@ -516,6 +522,7 @@ class GetData {
             return tableModel;
 
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             JOptionPane.showMessageDialog(
                     ledgerWindow,
                     "Could not fetch item ledger: " + e.getMessage()
@@ -543,6 +550,7 @@ class GetData {
                 }
             }
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             JOptionPane.showMessageDialog(
                     ledgerWindow,
                     "Could not fetch bill date: " + e.getMessage()

@@ -28,12 +28,14 @@ public class AddInventory extends JFrame {
             try {
                 stmt.setBigDecimal(5, parsePrice(buyPriceField.getText()));
             } catch (NumberFormatException ex) {
+                utils.LogUtils.logError(ex);
                 JOptionPane.showMessageDialog(panel, "invalid buy price entered");
                 return NUMBER_FORMAT_ERROR;
             }
             try {
                 stmt.setBigDecimal(6, parsePrice(sellPriceField.getText()));
             } catch (NumberFormatException ex) {
+                utils.LogUtils.logError(ex);
                 JOptionPane.showMessageDialog(panel, "invalid sell price entered");
                 return NUMBER_FORMAT_ERROR;
             }
@@ -49,6 +51,7 @@ public class AddInventory extends JFrame {
                 return SQL_ERROR;
             }
         } catch (java.sql.SQLIntegrityConstraintViolationException ex) {
+            utils.LogUtils.logError(ex);
             if (ex.getErrorCode() == 1062) {
                 return 1062;
             } else {
@@ -56,6 +59,7 @@ public class AddInventory extends JFrame {
                 return SQL_ERROR;
             }
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
 
             e.printStackTrace();
             return SQL_ERROR;
@@ -84,9 +88,11 @@ public class AddInventory extends JFrame {
             inventoryUpdateStmt.executeUpdate();
             return SUCCESS_CODE;
         } catch (NumberFormatException e) {
+            utils.LogUtils.logError(e);
             JOptionPane.showMessageDialog(panel, "Enter whole-number stock and prices with no more than two decimal places.");
             return NUMBER_FORMAT_ERROR;
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             e.printStackTrace();
             return SQL_ERROR;
         }

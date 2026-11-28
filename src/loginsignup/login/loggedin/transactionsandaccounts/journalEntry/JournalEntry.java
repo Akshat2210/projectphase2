@@ -74,6 +74,7 @@ public class JournalEntry extends JFrame {
                 accounts.add(resultSet.getString("customer_name").trim());
             }
         } catch (SQLException exception) {
+            utils.LogUtils.logError(exception);
             JOptionPane.showMessageDialog(this, "Could not load accounts: " + exception.getMessage());
             return;
         }
@@ -113,6 +114,7 @@ public class JournalEntry extends JFrame {
                 throw new NumberFormatException();
             }
         } catch (NumberFormatException exception) {
+            utils.LogUtils.logError(exception);
             JOptionPane.showMessageDialog(this, "Enter a positive amount with no more than two decimal places.");
             return;
         }
@@ -122,6 +124,7 @@ public class JournalEntry extends JFrame {
             String selectedDate = (String) dateComboBox.getSelectedItem();
             entryDate = java.sql.Date.valueOf(LocalDate.parse(selectedDate, DateTimeFormatter.ofPattern("dd-MM-yy")));
         } catch (DateTimeParseException | NullPointerException exception) {
+            utils.LogUtils.logError(exception);
             JOptionPane.showMessageDialog(this, "Select a valid date.");
             return;
         }
@@ -157,6 +160,7 @@ public class JournalEntry extends JFrame {
 
                 connection.commit();
             } catch (SQLException exception) {
+                utils.LogUtils.logError(exception);
                 connection.rollback();
                 throw exception;
             } finally {
@@ -169,6 +173,7 @@ public class JournalEntry extends JFrame {
             comboBox3.setSelectedIndex(0);
             JOptionPane.showMessageDialog(this, "Direct journal entry saved.");
         } catch (SQLException exception) {
+            utils.LogUtils.logError(exception);
             JOptionPane.showMessageDialog(this, "Could not save journal entry: " + exception.getMessage());
         }
     }

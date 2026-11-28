@@ -80,6 +80,7 @@ public class PurchaseBill extends JFrame {
                 return rs.next(); // true if at least one row is found
             }
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             JOptionPane.showMessageDialog(PurchaseBill.this, e.getMessage());
             e.printStackTrace();
             return false; // or throw a custom exception if you prefer
@@ -234,6 +235,7 @@ public class PurchaseBill extends JFrame {
                     try {
                         con.rollback();
                     } catch (SQLException rollbackFailException) {
+                        utils.LogUtils.logError(rollbackFailException);
                         saveFailException.addSuppressed(rollbackFailException);
                         throw blockUncertainPurchase(con, billNumber, saveFailException);
                     }
@@ -261,11 +263,13 @@ public class PurchaseBill extends JFrame {
         try {
             con.abort(Runnable::run);
         } catch (SQLException | RuntimeException abortFailure) {
+            utils.LogUtils.logError(abortFailure);
             failure.addSuppressed(abortFailure);
         } finally {
             try {
                 con.close();
             } catch (SQLException closeFailure) {
+                utils.LogUtils.logError(closeFailure);
                 failure.addSuppressed(closeFailure);
             }
         }
@@ -355,6 +359,7 @@ public class PurchaseBill extends JFrame {
                         purchaseBill.init();
                         purchaseBill.setVisible(true);
                     }catch (SQLException ex){
+                        utils.LogUtils.logError(ex);
                         JOptionPane.showMessageDialog(PurchaseBill.this,ex.getMessage());
                     }
 
@@ -386,6 +391,7 @@ public class PurchaseBill extends JFrame {
                     if (quantity == 0) model.setValueAt("", row, quantityIndex);
 
                 } catch (NumberFormatException exception) {
+                    utils.LogUtils.logError(exception);
                     model.setValueAt("", row, quantityIndex);
                 }
                 updateDisplayedInventory();
@@ -398,6 +404,7 @@ public class PurchaseBill extends JFrame {
 
                     if (rawCost.signum() == 0) model.setValueAt("", row, rawCostIndex);
                 } catch (NumberFormatException ex) {
+                    utils.LogUtils.logError(ex);
                     model.setValueAt("", row, rawCostIndex);
                 }
                 String designId = getDesignIdValue(row);
@@ -523,6 +530,7 @@ public class PurchaseBill extends JFrame {
             try {
                 quantity = Integer.parseInt(quantityText);
             } catch (NumberFormatException exception) {
+                utils.LogUtils.logError(exception);
                 JOptionPane.showMessageDialog(
                         PurchaseBill.this,
                         "Please enter a whole quantity greater than zero in row " + (row + 1) + "."
@@ -542,6 +550,7 @@ public class PurchaseBill extends JFrame {
                 getDecimalValue(model.getValueAt(row, rawCostIndex));
                 getDecimalValue(model.getValueAt(row, sellPriceIndex));
             } catch (NumberFormatException exception) {
+                utils.LogUtils.logError(exception);
                 JOptionPane.showMessageDialog(
                         PurchaseBill.this,
                         "Enter non-negative buy and sell prices with no more than two decimal places in row "
@@ -571,6 +580,7 @@ public class PurchaseBill extends JFrame {
                 setDefaultSellPrice(row);
             }
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             JOptionPane.showMessageDialog(PurchaseBill.this, e.getMessage());
             e.printStackTrace();
 

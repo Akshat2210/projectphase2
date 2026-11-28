@@ -136,6 +136,7 @@ public class ViewCustomerBill extends JFrame {
                 try {
                     get();
                 } catch (Exception printError) {
+                    utils.LogUtils.logError(printError);
                     Throwable cause = printError.getCause() == null ? printError : printError.getCause();
                     String message = savedPdf == null
                             ? "The bill PDF could not be created.\n" + cause.getMessage()
@@ -191,6 +192,7 @@ public class ViewCustomerBill extends JFrame {
                     if (rs.next()) loadBillData(billTable, rs.getInt(1));
                 }
             } catch (SQLException ex) {
+                utils.LogUtils.logError(ex);
                 throw new RuntimeException(ex);
             }
 
@@ -213,6 +215,7 @@ public class ViewCustomerBill extends JFrame {
                     }
                 }
             } catch (SQLException ex) {
+                utils.LogUtils.logError(ex);
                 throw new RuntimeException(ex);
             }
         });
@@ -235,10 +238,12 @@ public class ViewCustomerBill extends JFrame {
                 }
 
             } catch (NumberFormatException ex) {
+                utils.LogUtils.logError(ex);
                 JOptionPane.showMessageDialog(null, "Invalid Bill ID!", "Error", JOptionPane.ERROR_MESSAGE);
                 billIDTextField.setText("");
 
             } catch (SQLException ex) {
+                utils.LogUtils.logError(ex);
                 throw new RuntimeException(ex);
             }
         });
@@ -262,6 +267,7 @@ public class ViewCustomerBill extends JFrame {
                 if (rs.next()) return rs.getInt(1);
             }
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             throw new RuntimeException(e);
         }
         return -2;
@@ -276,6 +282,7 @@ public class ViewCustomerBill extends JFrame {
             customerNameComboBox.addItem("Select Customer");
             while (rs.next()) customerNameComboBox.addItem(utils.TextNormalization.trimNullable(rs.getString(1)));
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             throw new RuntimeException(e);
         }
     }
@@ -418,8 +425,10 @@ public class ViewCustomerBill extends JFrame {
 
 
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             throw new RuntimeException();
         } catch (ParseException e) {
+            utils.LogUtils.logError(e);
             throw new RuntimeException(e);
         }
 

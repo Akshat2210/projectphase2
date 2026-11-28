@@ -86,6 +86,7 @@ public class MyClass {
             try {
                 portNumber = Integer.parseInt(port);
             } catch (NumberFormatException exception) {
+                utils.LogUtils.logError(exception);
                 throw new IllegalArgumentException("PORT must be a number.", exception);
             }
             if (portNumber < 1 || portNumber > 65535) {
@@ -93,6 +94,7 @@ public class MyClass {
             }
             return new DatabaseEndpoint(host, String.valueOf(portNumber));
         } catch (IOException | IllegalArgumentException exception) {
+            utils.LogUtils.logError(exception);
             JOptionPane.showMessageDialog(null,
                     "Could not load database endpoint from PORT.json:\n" + exception.getMessage()
                             + "\nCheck the file and its permissions, then configure the host and port.",
@@ -183,6 +185,7 @@ public class MyClass {
                         Runnable job = UtilityMethods.printQueue.take();  // waits until a job is available
                         job.run();
                     } catch (InterruptedException e) {
+                        utils.LogUtils.logError(e);
                         System.out.println("Printing thread interrupted");
                         break;
                     }
@@ -213,6 +216,7 @@ public class MyClass {
         try {
             return getConnectionPool().getConnection();
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             SQLException databaseError = findDatabaseError(e);
             System.out.println("❌ Database Connection Failed!");
             JOptionPane.showMessageDialog(null, e.getMessage(),"ERROR",JOptionPane.ERROR_MESSAGE);
@@ -264,6 +268,7 @@ public class MyClass {
                 connectionPool = new HikariDataSource(config);
                 return connectionPool;
             } catch (RuntimeException exception) {
+                utils.LogUtils.logError(exception);
                 throw new SQLException("Could not initialize the database connection pool.", exception);
             }
         }

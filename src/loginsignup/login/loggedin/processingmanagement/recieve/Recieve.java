@@ -81,6 +81,7 @@ public class Recieve extends JFrame {
             }
             lotNumber.setEnabled(model.getSize() > 0);
         } catch (SQLException ex) {
+            utils.LogUtils.logError(ex);
             model.removeAllElements();
             JOptionPane.showMessageDialog(this, "Could not load lot numbers: " + ex.getMessage(),
                     "Error", JOptionPane.ERROR_MESSAGE);
@@ -93,6 +94,7 @@ public class Recieve extends JFrame {
         try {
             fetchLot(Math.toIntExact(selected));
         } catch (ArithmeticException ex) {
+            utils.LogUtils.logError(ex);
             JOptionPane.showMessageDialog(this, "Lot number exceeds the supported integer range.",
                     "Error", JOptionPane.ERROR_MESSAGE);
         }
@@ -194,6 +196,7 @@ public class Recieve extends JFrame {
                 }
             }
         } catch (SQLException ex) {
+            utils.LogUtils.logError(ex);
             scrollPane.setViewportView(new JLabel("Could not load lot " + lotid));
             JOptionPane.showMessageDialog(this, "Could not load lot: " + ex.getMessage(),
                     "Error", JOptionPane.ERROR_MESSAGE);
@@ -250,6 +253,7 @@ public class Recieve extends JFrame {
             }
             if (counts.isEmpty()) throw new IllegalArgumentException("This lot has no items to receive.");
         } catch (RuntimeException ex) {
+            utils.LogUtils.logError(ex);
             JOptionPane.showMessageDialog(this, "Cannot submit: " + ex.getMessage(),
                     "Invalid receive data", JOptionPane.ERROR_MESSAGE);
             return false;
@@ -322,10 +326,13 @@ public class Recieve extends JFrame {
             committed = true;
             receiveSaved = true;
         } catch (SQLException | RuntimeException ex) {
+            utils.LogUtils.logError(ex);
             if (commitStarted) transactionUncertain = true;
             if (connection != null) {
                 try { connection.rollback(); }
-                catch (SQLException rollbackError) { transactionUncertain = true; }
+                catch (SQLException rollbackError) {
+                    utils.LogUtils.logError(rollbackError);
+                     transactionUncertain = true; }
             }
             JOptionPane.showMessageDialog(this,
                     transactionUncertain
@@ -336,6 +343,7 @@ public class Recieve extends JFrame {
             if (connection != null) {
                 try { connection.close(); }
                 catch (SQLException ex) {
+                    utils.LogUtils.logError(ex);
                     JOptionPane.showMessageDialog(this, "Could not close the receive connection: " + ex.getMessage(),
                             "Connection cleanup", JOptionPane.ERROR_MESSAGE);
                 }
@@ -352,6 +360,7 @@ public class Recieve extends JFrame {
         try {
             pdf = savePDF(receiveActionIds);
         } catch (Exception ex) {
+            utils.LogUtils.logError(ex);
             JOptionPane.showMessageDialog(this,
                     "The receive audit is saved, but its PDF could not be created.\n" + ex.getMessage()
                             + "\nDo not submit again; the database records already exist.",
@@ -363,6 +372,7 @@ public class Recieve extends JFrame {
         try {
             BrowserPdfPrint.openPrintDialog(pdf);
         } catch (Exception ex) {
+            utils.LogUtils.logError(ex);
             if (ex instanceof InterruptedException) Thread.currentThread().interrupt();
             JOptionPane.showMessageDialog(this, "The receive audit and PDF are saved.\n"
                     + ex.getMessage() + "\n\nPDF: " + pdf,
@@ -558,7 +568,9 @@ public class Recieve extends JFrame {
 
         @Override public boolean stopCellEditing() {
             try { spinner.commitEdit(); }
-            catch (java.text.ParseException ex) { return false; }
+            catch (java.text.ParseException ex) {
+                utils.LogUtils.logError(ex);
+                 return false; }
             return super.stopCellEditing();
         }
     }

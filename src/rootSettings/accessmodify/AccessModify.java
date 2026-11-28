@@ -110,6 +110,7 @@ public class AccessModify extends JFrame {
                 }
             }
         } catch (SQLException exception) {
+            utils.LogUtils.logError(exception);
             JOptionPane.showMessageDialog(this,
                     "Could not load database access: " + exception.getMessage(),
                     "Error",
@@ -174,6 +175,7 @@ public class AccessModify extends JFrame {
                     "Success",
                     JOptionPane.INFORMATION_MESSAGE);
         } catch (SQLException | IllegalArgumentException exception) {
+            utils.LogUtils.logError(exception);
             JOptionPane.showMessageDialog(this,
                     "Could not fully update database access. Some changes may already have been applied: " + exception.getMessage(),
                     "Error",

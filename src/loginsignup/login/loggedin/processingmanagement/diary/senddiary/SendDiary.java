@@ -141,6 +141,7 @@ public class SendDiary extends JFrame {
                     }
                     customerFilter.setEnabled(true);
                 } catch (Exception exception) {
+                    utils.LogUtils.logError(exception);
                     // Keep normal lot browsing usable if the customer master is unavailable.
                     Throwable cause = exception.getCause() == null ? exception : exception.getCause();
                     JOptionPane.showMessageDialog(SendDiary.this,
@@ -180,6 +181,7 @@ public class SendDiary extends JFrame {
                     if (lots.isEmpty()) showMessage("No sent packets found for " + customer + ".");
                     else displayLots(lots);
                 } catch (Exception exception) {
+                    utils.LogUtils.logError(exception);
                     showError("Could not load customer packets", exception);
                 }
             }
@@ -225,6 +227,7 @@ public class SendDiary extends JFrame {
                     godownComboBox.setEnabled(!hasSelectedCustomer());
                     if (!hasSelectedCustomer()) loadLotNumbers();
                 } catch (Exception exception) {
+                    utils.LogUtils.logError(exception);
                     showError("Could not load godowns", exception);
                 }
             }
@@ -287,6 +290,7 @@ public class SendDiary extends JFrame {
                     if (lots.isEmpty()) showMessage("No send lots found for this godown.");
                     else loadSelectedLot();
                 } catch (Exception exception) {
+                    utils.LogUtils.logError(exception);
                     showError("Could not load lot numbers", exception);
                 }
             }
@@ -336,6 +340,7 @@ public class SendDiary extends JFrame {
                     if (lot == null) showMessage("This send lot no longer exists.");
                     else displayLot(lot);
                 } catch (Exception exception) {
+                    utils.LogUtils.logError(exception);
                     showError("Could not load send lot", exception);
                 }
             }

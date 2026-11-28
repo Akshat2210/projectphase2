@@ -29,6 +29,7 @@ public class LibraryStudyDummy {
             }
 
         } catch (IOException | SecurityException e) {
+            utils.LogUtils.logError(e);
             System.err.println("Could not write file '" + filename + "': " + e.getMessage());
         }
     }

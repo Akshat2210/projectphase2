@@ -57,6 +57,7 @@ public class SearchResultWindow extends JFrame {
                 }
             }
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             e.printStackTrace();
             throw new RuntimeException();
         }
@@ -143,6 +144,7 @@ public class SearchResultWindow extends JFrame {
 
                 alreadyAddedToBill.merge(designId, quantity, Integer::sum);
             } catch (NumberFormatException ignored) {
+                utils.LogUtils.logError(ignored);
                 // Skip incomplete or invalid rows.
             }
         }
@@ -183,6 +185,7 @@ public class SearchResultWindow extends JFrame {
                 model.setValueAt("", row, 6);
             }
         } catch (SQLException exception) {
+            utils.LogUtils.logError(exception);
             JOptionPane.showMessageDialog(
                     SearchResultWindow.this,
                     "Could not load inventory: " + exception.getMessage(),
@@ -252,6 +255,7 @@ public class SearchResultWindow extends JFrame {
                 return -2;
             }
         } catch (NumberFormatException ex) {
+            utils.LogUtils.logError(ex);
             JOptionPane.showMessageDialog(null, "Please enter a valid number.", "Error", JOptionPane.ERROR_MESSAGE);
             return -1;
         }
@@ -297,6 +301,7 @@ public class SearchResultWindow extends JFrame {
             return selectedQuantity;
 
         } catch (NumberFormatException exception) {
+            utils.LogUtils.logError(exception);
             JOptionPane.showMessageDialog(
                     this,
                     "Please enter a valid whole number.",
@@ -317,6 +322,7 @@ public class SearchResultWindow extends JFrame {
                 }
             }
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             JOptionPane.showMessageDialog(this, "SQL EXCEPTION OCCURED");
             throw new RuntimeException();
 
@@ -380,12 +386,14 @@ public class SearchResultWindow extends JFrame {
                if (beforeSelection != null) {
                    try { connection.rollback(beforeSelection); }
                    catch (SQLException rollbackFailure) {
+                       utils.LogUtils.logError(rollbackFailure);
                        failure.addSuppressed(rollbackFailure);
                        recovered = false;
                    }
                }
                try { parent.restoreSelectionState(previousState); }
                catch (RuntimeException restoreFailure) {
+                   utils.LogUtils.logError(restoreFailure);
                    failure.addSuppressed(restoreFailure);
                    recovered = false;
                }
@@ -480,6 +488,7 @@ public class SearchResultWindow extends JFrame {
                 }
             }
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             throw new RuntimeException(e);
         }
         return comboBoxModel;
@@ -573,6 +582,7 @@ public class SearchResultWindow extends JFrame {
                 }
             }
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             throw new IllegalStateException("Could not refresh the order-slip items.", e);
 
         }

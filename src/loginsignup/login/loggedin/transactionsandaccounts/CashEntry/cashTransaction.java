@@ -71,6 +71,7 @@ public class cashTransaction extends JFrame {
                 }
             }
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             throw new RuntimeException(e);
         }
 
@@ -152,6 +153,7 @@ public class cashTransaction extends JFrame {
                             return;
                         }
                     } catch (NumberFormatException exception) {
+                        utils.LogUtils.logError(exception);
                         JOptionPane.showMessageDialog(cashTransaction.this, "invalid amount entered");
                         return;
                     }
@@ -172,6 +174,7 @@ public class cashTransaction extends JFrame {
                     try {
                         parsed = sdf.parse(dateComboBox.getSelectedItem() == null ? "" : dateComboBox.getSelectedItem().toString());
                     } catch (ParseException ex) {
+                        utils.LogUtils.logError(ex);
                         JOptionPane.showMessageDialog(cashTransaction.this, "Select a valid transaction date.",
                                 "Invalid date", JOptionPane.WARNING_MESSAGE);
                         return;
@@ -234,11 +237,13 @@ public class cashTransaction extends JFrame {
                             commitStarted = true;
                             con.commit();
                         } catch (SQLException | RuntimeException ex) {
+                            utils.LogUtils.logError(ex);
                             boolean transactionUncertain = commitStarted;
                             if (!commitStarted) {
                                 try {
                                     con.rollback();
                                 } catch (SQLException rollbackError) {
+                                    utils.LogUtils.logError(rollbackError);
                                     ex.addSuppressed(rollbackError);
                                     transactionUncertain = true;
                                 }
@@ -257,6 +262,7 @@ public class cashTransaction extends JFrame {
                             return;
                         }
                     } catch (SQLException ex) {
+                        utils.LogUtils.logError(ex);
                         JOptionPane.showMessageDialog(cashTransaction.this,
                                 "Could not start the cash-entry transaction. Nothing was saved.\n" + ex.getMessage(),
                                 "Transaction failed", JOptionPane.ERROR_MESSAGE);
@@ -316,6 +322,7 @@ public class cashTransaction extends JFrame {
 
 
                 } catch (SQLException ex) {
+                    utils.LogUtils.logError(ex);
                     amountTextField.setText("");
                     JOptionPane.showMessageDialog(cashTransaction.this,
                             "Could not calculate outstanding balance: " + ex.getMessage(),

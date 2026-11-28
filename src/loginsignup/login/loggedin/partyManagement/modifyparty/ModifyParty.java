@@ -59,6 +59,7 @@ public class ModifyParty extends JFrame {
                 partyComboBox.addItem(result.getString("customer_name"));
             }
         } catch (SQLException exception) {
+            utils.LogUtils.logError(exception);
             JOptionPane.showMessageDialog(this,
                     "Could not load parties: " + exception.getMessage(),
                     "Database error", JOptionPane.ERROR_MESSAGE);
@@ -110,9 +111,11 @@ public class ModifyParty extends JFrame {
             partyComboBox.setSelectedIndex(0);
             newPartyNameField.setText("");
         } catch (IllegalArgumentException exception) {
+            utils.LogUtils.logError(exception);
             JOptionPane.showMessageDialog(this, exception.getMessage(),
                     "Invalid party name", JOptionPane.WARNING_MESSAGE);
         } catch (SQLException exception) {
+            utils.LogUtils.logError(exception);
             JOptionPane.showMessageDialog(this,
                     "Could not rename party: " + exception.getMessage(),
                     "Database error", JOptionPane.ERROR_MESSAGE);
@@ -180,9 +183,11 @@ public class ModifyParty extends JFrame {
 
                 connection.commit();
             } catch (SQLException | RuntimeException exception) {
+                utils.LogUtils.logError(exception);
                 try {
                     connection.rollback();
                 } catch (SQLException rollbackException) {
+                    utils.LogUtils.logError(rollbackException);
                     exception.addSuppressed(rollbackException);
                 }
                 throw exception;
@@ -190,6 +195,7 @@ public class ModifyParty extends JFrame {
                 try {
                     connection.setAutoCommit(originalAutoCommit);
                 } catch (SQLException ignored) {
+                    utils.LogUtils.logError(ignored);
                     // The connection closes immediately after this block.
                 }
             }

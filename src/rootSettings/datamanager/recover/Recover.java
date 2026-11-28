@@ -81,6 +81,7 @@ public class Recover extends JFrame {
                     ProtectedDeletionBackup.decrypt(encryptedBackup, password, output);
                     return decrypted;
                 } catch (Exception exception) {
+                    utils.LogUtils.logError(exception);
                     Files.deleteIfExists(decrypted);
                     throw exception;
                 } finally {
@@ -94,6 +95,7 @@ public class Recover extends JFrame {
                 try {
                     chooseRecoveryTarget(get());
                 } catch (Exception exception) {
+                    utils.LogUtils.logError(exception);
                     JOptionPane.showMessageDialog(Recover.this,
                             "Could not decrypt the backup. Check the file and recovery password.\n"
                                     + rootMessage(exception),
@@ -162,6 +164,7 @@ public class Recover extends JFrame {
                     JOptionPane.QUESTION_MESSAGE);
             return answer == JOptionPane.OK_OPTION ? (String) databaseSelector.getSelectedItem() : null;
         } catch (SQLException exception) {
+            utils.LogUtils.logError(exception);
             JOptionPane.showMessageDialog(this, "Could not list databases: " + rootMessage(exception),
                     "Recovery stopped", JOptionPane.ERROR_MESSAGE);
             return null;
@@ -205,6 +208,7 @@ public class Recover extends JFrame {
                                     + "Log in to that database to inspect the restored data.",
                             "Recovery complete", JOptionPane.INFORMATION_MESSAGE);
                 } catch (Exception exception) {
+                    utils.LogUtils.logError(exception);
                     JOptionPane.showMessageDialog(Recover.this,
                             "Recovery failed. The target database was not overwritten.\n"
                                     + rootMessage(exception),
@@ -314,6 +318,8 @@ public class Recover extends JFrame {
     }
 
     private static void deleteTemporaryFile(Path file) {
-        try { Files.deleteIfExists(file); } catch (IOException ignored) { }
+        try { Files.deleteIfExists(file); } catch (IOException ignored) {
+            utils.LogUtils.logError(ignored);
+             }
     }
 }

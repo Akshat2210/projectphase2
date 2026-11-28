@@ -207,6 +207,7 @@ public class DBStructure {
                 else return String.valueOf(NOT_FOUND);
             }
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             e.printStackTrace();
             JOptionPane.showMessageDialog(null, e.getMessage() + ": error occured");
             return String.valueOf(SQLEXCEPTIONOCCURED);
@@ -225,6 +226,7 @@ public class DBStructure {
                 else return BigDecimal.valueOf(NOT_FOUND);
             }
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             e.printStackTrace();
             JOptionPane.showMessageDialog(null, e.getMessage() + ": error occured");
             return BigDecimal.valueOf(SQLEXCEPTIONOCCURED);
@@ -245,6 +247,7 @@ public class DBStructure {
                 else return BigDecimal.valueOf(NOT_FOUND);
             }
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             e.printStackTrace();
             JOptionPane.showMessageDialog(null, e.getMessage() + ": error occured");
             return BigDecimal.valueOf(SQLEXCEPTIONOCCURED);
@@ -261,6 +264,7 @@ public class DBStructure {
             stmt.executeUpdate();
 
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             e.printStackTrace();
             return;
         }
@@ -278,6 +282,7 @@ public class DBStructure {
             }
             return designIDs;
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             throw new RuntimeException(e);
         }
     }

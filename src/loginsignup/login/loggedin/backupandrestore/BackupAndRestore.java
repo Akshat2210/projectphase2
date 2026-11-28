@@ -48,6 +48,7 @@ public class BackupAndRestore  extends JFrame {
             try {
                 port = Integer.parseInt(dbPort);
             } catch (NumberFormatException e) {
+                utils.LogUtils.logError(e);
                 throw new IllegalArgumentException("Invalid MySQL port.");
             }
             if (port < 1 || port > 65535 || dbHost.indexOf('\0') >= 0) {
@@ -109,9 +110,11 @@ public class BackupAndRestore  extends JFrame {
             temporaryBackup = null;
             JOptionPane.showMessageDialog(this, "Backup file saved to " + fileName);
         } catch (InterruptedException e) {
+            utils.LogUtils.logError(e);
             Thread.currentThread().interrupt();
             JOptionPane.showMessageDialog(this, "Backup interrupted.", "Error", JOptionPane.ERROR_MESSAGE);
         } catch (IOException | IllegalArgumentException | UnsupportedOperationException | SecurityException e) {
+            utils.LogUtils.logError(e);
             JOptionPane.showMessageDialog(this, "Could not create backup: " + e.getMessage(),
                     "Error", JOptionPane.ERROR_MESSAGE);
         } finally {
@@ -121,7 +124,9 @@ public class BackupAndRestore  extends JFrame {
                 boolean interrupted = Thread.interrupted();
                 while (process.isAlive()) {
                     try { process.waitFor(); }
-                    catch (InterruptedException e) { interrupted = true; }
+                    catch (InterruptedException e) {
+                        utils.LogUtils.logError(e);
+                         interrupted = true; }
                 }
                 if (interrupted) Thread.currentThread().interrupt();
             }
@@ -129,6 +134,7 @@ public class BackupAndRestore  extends JFrame {
                 if (temporaryFile != null) {
                     try { java.nio.file.Files.deleteIfExists(temporaryFile); }
                     catch (IOException | SecurityException e) {
+                        utils.LogUtils.logError(e);
                         JOptionPane.showMessageDialog(this,
                                 "Could not remove temporary backup file: " + temporaryFile,
                                 "Cleanup error", JOptionPane.ERROR_MESSAGE);

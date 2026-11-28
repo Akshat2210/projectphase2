@@ -154,6 +154,7 @@ public class NewBill extends JFrame {
             try {
                 savepoint = conn.setSavepoint();
             } catch (Exception e) {
+                utils.LogUtils.logError(e);
                 JOptionPane.showMessageDialog(NewBill.this, e.getMessage());
                 e.printStackTrace();
                 return false;
@@ -167,9 +168,11 @@ public class NewBill extends JFrame {
                 billsTableStatement.executeUpdate();
             }
         } catch (Exception exception) {
+            utils.LogUtils.logError(exception);
             try {
                 conn.rollback(savepoint);
             } catch (Exception e) {
+                utils.LogUtils.logError(e);
                 exception.addSuppressed(e);
                 blockUnknownSaveOutcome(conn, billNumber, exception);
                 return false;
@@ -310,6 +313,7 @@ public class NewBill extends JFrame {
             saveCommitted = true;
             submitButton.setEnabled(false);
         } catch (Exception ex) {
+            utils.LogUtils.logError(ex);
             if (commitStarted) {
                 blockUnknownSaveOutcome(conn, billNumber, ex);
                 return false;
@@ -317,6 +321,7 @@ public class NewBill extends JFrame {
             try {
                 conn.rollback(savepoint);
             } catch (SQLException rollbackError) {
+                utils.LogUtils.logError(rollbackError);
                 ex.addSuppressed(rollbackError);
                 blockUnknownSaveOutcome(conn, billNumber, ex);
                 return false;
@@ -354,11 +359,13 @@ public class NewBill extends JFrame {
         try {
             if (connection != null) connection.abort(Runnable::run);
         } catch (SQLException | RuntimeException abortError) {
+            utils.LogUtils.logError(abortError);
             failure.addSuppressed(abortError);
         } finally {
             try {
                 if (connection != null) connection.close();
             } catch (SQLException closeError) {
+                utils.LogUtils.logError(closeError);
                 failure.addSuppressed(closeError);
             }
         }
@@ -419,6 +426,7 @@ public class NewBill extends JFrame {
         try {
             return new BigDecimal(value.toString().trim());
         } catch (NumberFormatException ex) {
+            utils.LogUtils.logError(ex);
             return BigDecimal.ZERO; // Preserve existing invalid-input handling for now.
         }
     }
@@ -489,6 +497,7 @@ public class NewBill extends JFrame {
                 try {
                     goldrate = goldRateTextField.getText().trim().isEmpty() ? BigDecimal.ZERO : new BigDecimal(goldRateTextField.getText().trim());
                 } catch (NumberFormatException e) {
+                    utils.LogUtils.logError(e);
                     Thread.dumpStack();
                     throw new RuntimeException();
                 }
@@ -507,6 +516,7 @@ public class NewBill extends JFrame {
                 if (!saveOutcomeUnknown && !saveCommitted && getTransacTemp() != null
                         && !getTransacTemp().isClosed()) getTransacTemp().rollback();
             } catch (SQLException ex) {
+                utils.LogUtils.logError(ex);
                 JOptionPane.showMessageDialog(NewBill.this, ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
                 ex.printStackTrace();
             } finally {
@@ -543,6 +553,7 @@ public class NewBill extends JFrame {
                     try {
                         getTransacTemp().close();
                     } catch (SQLException ex) {
+                        utils.LogUtils.logError(ex);
                         JOptionPane.showMessageDialog(NewBill.this, ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
                         ex.printStackTrace();
                     }
@@ -563,11 +574,13 @@ public class NewBill extends JFrame {
                     try {
                         getTransacTemp().rollback();
                     } catch (SQLException ex) {
+                        utils.LogUtils.logError(ex);
                         JOptionPane.showMessageDialog(NewBill.this, ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
                     } finally {
                         getTransacTemp().close();
                     }
                 } catch (SQLException ex) {
+                    utils.LogUtils.logError(ex);
                     JOptionPane.showMessageDialog(NewBill.this, ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
                 }
                 if (searchResultWindow != null) searchResultWindow.dispose();
@@ -621,6 +634,7 @@ public class NewBill extends JFrame {
             transacTemp = createConnection();
             transacTemp.setAutoCommit(false);
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             e.printStackTrace();
             JOptionPane.showMessageDialog(NewBill.this, e.getMessage(),"error",JOptionPane.ERROR_MESSAGE);
         }
@@ -636,6 +650,7 @@ public class NewBill extends JFrame {
             idLabel.setText("bill id: " + getCurBillID());
 
         } catch (SQLException exception) {
+            utils.LogUtils.logError(exception);
             JOptionPane.showMessageDialog(NewBill.this, "error");
             exception.printStackTrace();
             throw new RuntimeException();
@@ -749,6 +764,7 @@ public class NewBill extends JFrame {
                 try {
                     quantity = (tableModel.getValueAt(row, quantityIndex) == null || tableModel.getValueAt(row, quantityIndex).toString().trim().isEmpty()) ? 0 : Integer.parseInt(tableModel.getValueAt(row, quantityIndex).toString().trim());
                 } catch (NumberFormatException ex) {
+                    utils.LogUtils.logError(ex);
                     tableModel.setValueAt("", row, col);
 
                 }
@@ -785,6 +801,7 @@ public class NewBill extends JFrame {
                             billTable.setModel(newModel);
                             tableModel = newModel;
                         } catch (SQLException ex) {
+                            utils.LogUtils.logError(ex);
 //                        Thread.dumpStack();
                             JOptionPane.showMessageDialog(NewBill.this, ex.getMessage());
                             ex.printStackTrace();
@@ -827,6 +844,7 @@ public class NewBill extends JFrame {
                             }
 
                         } catch (SQLException ex) {
+                            utils.LogUtils.logError(ex);
                             throw new RuntimeException(ex);
                         }
                     }
@@ -864,6 +882,7 @@ public class NewBill extends JFrame {
             setExtendedState(JFrame.MAXIMIZED_BOTH);
 
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             JOptionPane.showMessageDialog(this, e.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
             e.printStackTrace();
             return;
@@ -918,6 +937,7 @@ public class NewBill extends JFrame {
             try {
                 quantity = Integer.parseInt(quantityText);
             } catch (NumberFormatException exception) {
+                utils.LogUtils.logError(exception);
                 JOptionPane.showMessageDialog(NewBill.this, "Please enter a whole quantity greater than zero in row " + (row + 1) + ".");
                 return false;
             }
@@ -1039,12 +1059,14 @@ public class NewBill extends JFrame {
                     try {
                         get();
                     } catch (Exception printError) {
+                        utils.LogUtils.logError(printError);
                         Throwable cause = printError.getCause() == null ? printError : printError.getCause();
                         JOptionPane.showMessageDialog(NewBill.this, "The bill and PDF are saved.\n" + cause.getMessage() + "\nPDF: " + savedPdf, "Open PDF for printing", JOptionPane.WARNING_MESSAGE);
                     }
                 }
             }.execute();
         } catch (Exception pdfError) {
+            utils.LogUtils.logError(pdfError);
             JOptionPane.showMessageDialog(NewBill.this, "Bill is saved, but its PDF could not be created.\n" + pdfError.getMessage(), "Bill saved - PDF not saved", JOptionPane.WARNING_MESSAGE);
         }
     }
@@ -1197,15 +1219,18 @@ public class NewBill extends JFrame {
                 tableModel.setValueAt("", billTable.getRowCount() - 1, SNO_INDEX);
                 this.sno = sno;
             } catch (Exception failure) {
+                utils.LogUtils.logError(failure);
                 boolean recovered = true;
                 if (beforeDeletion != null) {
                     try { getTransacTemp().rollback(beforeDeletion); }
                     catch (SQLException rollbackFailure) {
+                        utils.LogUtils.logError(rollbackFailure);
                         failure.addSuppressed(rollbackFailure);
                         recovered = false;
                     }
                     try { restoreSelectionState(previousState); }
                     catch (RuntimeException restoreFailure) {
+                        utils.LogUtils.logError(restoreFailure);
                         failure.addSuppressed(restoreFailure);
                         recovered = false;
                     }
@@ -1244,6 +1269,7 @@ public class NewBill extends JFrame {
             if (searchResultWindow != null && searchResultWindow.isVisible())
                 searchResultWindow.fetchOrderSlip(searchResultWindow.getTableModel());
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             throw new RuntimeException(e);
         }
 

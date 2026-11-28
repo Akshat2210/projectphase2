@@ -77,6 +77,7 @@ public class EditDialog extends JDialog {
                     goldrate = (text.isEmpty() ? java.math.BigDecimal.ZERO : new java.math.BigDecimal(text))
                             .setScale(2, java.math.RoundingMode.HALF_UP);
                 } catch (NumberFormatException invalid) {
+                    utils.LogUtils.logError(invalid);
                     return; // A partial decimal being typed must not throw on the UI thread.
                 }
                 goldRateEdited = true;
@@ -104,6 +105,7 @@ public class EditDialog extends JDialog {
                 goldRateField.setText(goldrate.toPlainString());
             }
         } catch (SQLException ex) {
+            utils.LogUtils.logError(ex);
             JOptionPane.showMessageDialog(this, "Could not load bill gold rate.\n" + ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
         }
     }
@@ -113,6 +115,7 @@ public class EditDialog extends JDialog {
         try {
             return new java.math.BigDecimal(value.toString().trim());
         } catch (NumberFormatException invalid) {
+            utils.LogUtils.logError(invalid);
             return java.math.BigDecimal.ZERO; // Same numeric fallback as NewBill.
         }
     }
@@ -129,6 +132,7 @@ public class EditDialog extends JDialog {
                     quantity = quantityValue == null || quantityValue.toString().trim().isEmpty()
                             ? 0 : Integer.parseInt(quantityValue.toString().trim());
                 } catch (NumberFormatException invalid) {
+                    utils.LogUtils.logError(invalid);
                     continue; // Leave invalid quantity visible for correction instead of crashing.
                 }
                 java.math.BigDecimal perPiece = java.math.BigDecimal.ZERO;
@@ -177,6 +181,7 @@ public class EditDialog extends JDialog {
             model.setSelectedItem(selected);
             customerNameComboBox.setModel(model);
         } catch (SQLException ex) {
+            utils.LogUtils.logError(ex);
             JOptionPane.showMessageDialog(this, "Could not load bill customer.\n" + ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
         }
     }
@@ -204,6 +209,7 @@ public class EditDialog extends JDialog {
             model.setSelectedItem(selectedText);
             dateComboBox.setModel(model);
         } catch (SQLException ex) {
+            utils.LogUtils.logError(ex);
             JOptionPane.showMessageDialog(this, "Could not load bill date.\n" + ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
         }
     }
@@ -226,6 +232,7 @@ public class EditDialog extends JDialog {
             model.setSelectedItem(selected);
             typeComboBox.setModel(model);
         } catch (SQLException ex) {
+            utils.LogUtils.logError(ex);
             JOptionPane.showMessageDialog(this, "Could not load order types.\n" + ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
         }
     }
@@ -288,6 +295,7 @@ public class EditDialog extends JDialog {
             billItemIdsByModelRow.clear();
             billItemIdsByModelRow.addAll(itemIds);
         } catch (SQLException ex) {
+            utils.LogUtils.logError(ex);
             JOptionPane.showMessageDialog(this, "Could not load bill items.\n" + ex.getMessage(), "Error", JOptionPane.ERROR_MESSAGE);
         }
     }
@@ -298,8 +306,10 @@ public class EditDialog extends JDialog {
             JOptionPane.showMessageDialog(this, "Bill changes saved.");
             dispose();
         } catch (IllegalArgumentException validation) {
+            utils.LogUtils.logError(validation);
             JOptionPane.showMessageDialog(this, validation.getMessage(), "Cannot save bill", JOptionPane.ERROR_MESSAGE);
         } catch (SQLException failure) {
+            utils.LogUtils.logError(failure);
             JOptionPane.showMessageDialog(this, "Could not save bill changes.\n" + failure.getMessage(),
                     "Save failed", JOptionPane.ERROR_MESSAGE);
         }
@@ -333,6 +343,7 @@ public class EditDialog extends JDialog {
                 updateBillDetails(connection, editedLines);
                 connection.commit();
             } catch (SQLException | RuntimeException failure) {
+                utils.LogUtils.logError(failure);
                 connection.rollback();
                 throw failure;
             } finally {
@@ -548,6 +559,7 @@ public class EditDialog extends JDialog {
             if (result < 0) throw new NumberFormatException();
             return result;
         } catch (NumberFormatException invalid) {
+            utils.LogUtils.logError(invalid);
             throw new IllegalArgumentException(label + " must be a non-negative whole number.");
         }
     }
@@ -559,6 +571,7 @@ public class EditDialog extends JDialog {
             if (result.signum() < 0) throw new NumberFormatException();
             return result.setScale(scale, java.math.RoundingMode.HALF_UP);
         } catch (NumberFormatException invalid) {
+            utils.LogUtils.logError(invalid);
             throw new IllegalArgumentException(label + " must be a non-negative number.");
         }
     }

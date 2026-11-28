@@ -71,6 +71,7 @@ final class SignupDatabase {
             step = "Verifying imported tables";
             verifyTables(connection, username, schema);
         } catch (SQLException error) {
+            utils.LogUtils.logError(error);
             if (!creationStarted && error.getErrorCode() == 1644 && "45000".equals(error.getSQLState())) throw error;
             // Do not expose SQL text: CREATE USER errors can contain the supplied password.
             throw new SQLException(step + " failed (MySQL error " + error.getErrorCode() + ")."

@@ -96,6 +96,7 @@ public class Users extends JFrame {
                 JOptionPane.showMessageDialog(this, "User '" + selectedUser + "' was deleted.\nDeleted databases: "
                         + (deletedDatabases.isEmpty() ? "None" : String.join(", ", deletedDatabases)));
             } catch (SQLException | IllegalArgumentException exception) {
+                utils.LogUtils.logError(exception);
                 // DROP DATABASE / DROP USER cannot be rolled back together.
                 JOptionPane.showMessageDialog(this, "Deletion stopped: " + exception.getMessage()
                         + "\nDatabases already deleted: "
@@ -149,6 +150,7 @@ public class Users extends JFrame {
             }
             userList.setModel(model);
         } catch (SQLException exception) {
+            utils.LogUtils.logError(exception);
             JOptionPane.showMessageDialog(this, "Could not load users: " + exception.getMessage());
         }
     }

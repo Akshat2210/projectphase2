@@ -135,6 +135,7 @@ public class MainScreen extends JFrame {
         try {
             setTitle("WELCOME " + MyClass.TITLE + ": " + MyClass.login.getLoginID().toUpperCase() + " ji".toUpperCase());
         } catch (NullPointerException ex) {
+            utils.LogUtils.logError(ex);
             System.out.println("customer name is not yet fetched due to following error");
 //            Thread.dumpStack();
 
@@ -219,10 +220,12 @@ public class MainScreen extends JFrame {
             statement.close();
             con.commit();
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             if (con != null) {
                 try {
                     con.rollback();
                 } catch (SQLException ex) {
+                    utils.LogUtils.logError(ex);
                     throw new RuntimeException(ex);
                 }
             }
@@ -232,6 +235,7 @@ public class MainScreen extends JFrame {
             try {
                 if (con != null) con.close();
             } catch (SQLException e) {
+                utils.LogUtils.logError(e);
                 throw new RuntimeException(e);
             }
         }

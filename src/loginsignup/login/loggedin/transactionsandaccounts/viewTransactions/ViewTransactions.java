@@ -49,7 +49,9 @@ public class ViewTransactions extends JFrame {
         if (dateComboBox.getSelectedIndex() > 0) {
             try {
                 initial = LocalDate.parse(String.valueOf(dateComboBox.getSelectedItem()), DateTimeFormatter.ofPattern("dd-MM-yy"));
-            } catch (java.time.format.DateTimeParseException ignored) { }
+            } catch (java.time.format.DateTimeParseException ignored) {
+                utils.LogUtils.logError(ignored);
+                 }
         }
         JTextField from = new JTextField(format.format(initial), 12);
         JTextField to = new JTextField(format.format(initial), 12);
@@ -64,6 +66,7 @@ public class ViewTransactions extends JFrame {
                 return new TransactionPDF.DateRange(LocalDate.parse(from.getText().trim(), format),
                         LocalDate.parse(to.getText().trim(), format));
             } catch (IllegalArgumentException | java.time.format.DateTimeParseException invalidDate) {
+                utils.LogUtils.logError(invalidDate);
                 JOptionPane.showMessageDialog(this, "कृपया सही तारीखें दर्ज करें। अंतिम तारीख पहली तारीख से पहले न हो।");
             }
         }
@@ -79,6 +82,7 @@ public class ViewTransactions extends JFrame {
             pdf = TransactionPDF.save(range, entries, MyClass.login.getDatabase(), Path.of("data"));
             BrowserPdfPrint.openPrintDialog(pdf);
         } catch (InterruptedException interrupted) {
+            utils.LogUtils.logError(interrupted);
             Thread.currentThread().interrupt();
             JOptionPane.showMessageDialog(this, "PDF सहेज दी गई है। इसे खोलकर Ctrl+P दबाएँ।\n" + pdf);
         } catch (Exception failure) {
@@ -249,6 +253,7 @@ public class ViewTransactions extends JFrame {
 
             }
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             throw new RuntimeException(e);
         }
     }

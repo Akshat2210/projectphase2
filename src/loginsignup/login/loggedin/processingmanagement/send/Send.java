@@ -147,6 +147,7 @@ public class Send extends JFrame {
                 try {
                     get(); // A dialog request is not a claim that paper has been printed.
                 } catch (Exception exception) {
+                    utils.LogUtils.logError(exception);
                     Throwable cause = exception.getCause() == null ? exception : exception.getCause();
                     JOptionPane.showMessageDialog(processingManagementScreen,
                             "The send and PDF are saved.\n" + cause.getMessage() + "\n\nPDF: " + pdf,
@@ -417,6 +418,7 @@ public class Send extends JFrame {
                     selectionComboBox.setModel(get());
                     loadSelectedSourceItems();
                 } catch (Exception exception) {
+                    utils.LogUtils.logError(exception);
                     JOptionPane.showMessageDialog(Send.this,
                             "Could not load order slips: " + exception.getMessage(),
                             "Order slips unavailable",
@@ -481,6 +483,7 @@ public class Send extends JFrame {
                     }
                     sourceItemsReady = true;
                 } catch (Exception exception) {
+                    utils.LogUtils.logError(exception);
                     JOptionPane.showMessageDialog(Send.this,
                             "Could not load source items: " + exception.getMessage(),
                             "Source items unavailable",
@@ -572,6 +575,7 @@ public class Send extends JFrame {
         try {
             orderSlipId = Integer.parseInt(source);
         } catch (NumberFormatException exception) {
+            utils.LogUtils.logError(exception);
             return new SourceTableData(
                     new String[]{"S.No", "Design ID", "Item name", "Pending quantity", "Details", "Item ID"},
                     new Object[0][6]
@@ -671,6 +675,7 @@ public class Send extends JFrame {
             quantity = Integer.parseInt(input.trim());
             if (quantity <= 0) throw new NumberFormatException();
         } catch (NumberFormatException exception) {
+            utils.LogUtils.logError(exception);
             JOptionPane.showMessageDialog(this, "Enter a whole number greater than zero.",
                     "Invalid quantity", JOptionPane.ERROR_MESSAGE);
             return;
@@ -720,6 +725,7 @@ public class Send extends JFrame {
             quantity = Integer.parseInt(input.trim());
             if (quantity <= 0) throw new NumberFormatException();
         } catch (NumberFormatException exception) {
+            utils.LogUtils.logError(exception);
             JOptionPane.showMessageDialog(this,
                     "Enter a whole number greater than zero.",
                     "Invalid quantity", JOptionPane.ERROR_MESSAGE);
@@ -776,6 +782,7 @@ public class Send extends JFrame {
         try {
             draft = snapshotLot();
         } catch (IllegalArgumentException exception) {
+            utils.LogUtils.logError(exception);
             JOptionPane.showMessageDialog(this, exception.getMessage(),
                     "Check send entries", JOptionPane.WARNING_MESSAGE);
             return;
@@ -798,6 +805,7 @@ public class Send extends JFrame {
                     try {
                         connection.close();
                     } catch (SQLException closeError) {
+                        utils.LogUtils.logError(closeError);
                         closeError.printStackTrace();
                     }
                 }
@@ -805,6 +813,7 @@ public class Send extends JFrame {
                 try {
                     return new SubmissionResult(lotId, savePDF(lotId, draft, database, from, to), null);
                 } catch (Exception pdfError) {
+                    utils.LogUtils.logError(pdfError);
                     return new SubmissionResult(lotId, null, pdfError);
                 }
             }
@@ -829,6 +838,7 @@ public class Send extends JFrame {
                     processingManagementScreen.setVisible(true);
                     if (result.pdfError == null) openPdfForPrinting(result.pdfPath);
                 } catch (Exception exception) {
+                    utils.LogUtils.logError(exception);
                     Throwable cause = exception;
                     while (cause.getCause() != null && !(cause instanceof CommitUncertainException)) cause = cause.getCause();
                     if (cause instanceof CommitUncertainException) {
@@ -864,6 +874,7 @@ public class Send extends JFrame {
             date = LocalDate.parse(String.valueOf(dateComboBox.getSelectedItem()),
                     DateTimeFormatter.ofPattern("dd-MM-uu").withResolverStyle(ResolverStyle.STRICT));
         } catch (java.time.format.DateTimeParseException exception) {
+            utils.LogUtils.logError(exception);
             throw new IllegalArgumentException("Select a valid send date.");
         }
         String user = MyClass.login == null ? "" : text(MyClass.login.getLoginID());
@@ -952,6 +963,7 @@ public class Send extends JFrame {
             int quantity = Integer.parseInt(text(value));
             if (quantity > 0) return quantity;
         } catch (NumberFormatException ignored) {
+            utils.LogUtils.logError(ignored);
             // Fall through to the same actionable error for all invalid quantities.
         }
         throw new IllegalArgumentException(label + ": enter a whole-number quantity greater than zero.");
@@ -1018,9 +1030,11 @@ public class Send extends JFrame {
             connection.commit();
             return lotId;
         } catch (SQLException | RuntimeException exception) {
+            utils.LogUtils.logError(exception);
             try {
                 connection.rollback();
             } catch (SQLException rollbackError) {
+                utils.LogUtils.logError(rollbackError);
                 exception.addSuppressed(rollbackError);
             }
             if (committing) {
@@ -1153,6 +1167,7 @@ public class Send extends JFrame {
                         sendTo.addItem(godown);
                     }
                 } catch (Exception exception) {
+                    utils.LogUtils.logError(exception);
                     JOptionPane.showMessageDialog(Send.this,
                             "Could not load godowns: " + exception.getMessage(),
                             "Godowns unavailable",
@@ -1240,6 +1255,7 @@ public class Send extends JFrame {
                     }
                     refreshAllRemarkOptions();
                 } catch (Exception exception) {
+                    utils.LogUtils.logError(exception);
                     JOptionPane.showMessageDialog(Send.this,
                             "Could not load preset remarks: " + exception.getMessage(),
                             "Preset remarks unavailable", JOptionPane.ERROR_MESSAGE);
@@ -1274,6 +1290,7 @@ public class Send extends JFrame {
                     refreshAllRemarkOptions();
                     comboBox.setSelectedItem(remark);
                 } catch (Exception exception) {
+                    utils.LogUtils.logError(exception);
                     JOptionPane.showMessageDialog(Send.this,
                             "Could not save preset remark: " + exception.getMessage(),
                             "Preset remark not saved", JOptionPane.ERROR_MESSAGE);

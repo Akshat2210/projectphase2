@@ -285,6 +285,7 @@ public class UtilityMethods {
             }
 
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             throw new RuntimeException(
                     "Could not fetch bill number for BillID: " + billID, e
             );
@@ -332,6 +333,7 @@ public class UtilityMethods {
             }
 
         } catch (IOException ioEx) {
+            utils.LogUtils.logError(ioEx);
             System.err.println("Failed to save logs: " + ioEx.getMessage());
         }
     }
@@ -437,6 +439,7 @@ public class UtilityMethods {
             return result;
 
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             e.printStackTrace();
             throw new RuntimeException(e);
         }
@@ -494,6 +497,7 @@ public class UtilityMethods {
                 System.out.println("Excel file saved as: " + filename);
             }
         } catch (IOException | SecurityException e) {
+            utils.LogUtils.logError(e);
             e.printStackTrace();
         }
 
@@ -501,6 +505,7 @@ public class UtilityMethods {
         try {
             workbook.close();
         } catch (IOException e) {
+            utils.LogUtils.logError(e);
             e.printStackTrace();
         }
     }
@@ -534,6 +539,7 @@ public class UtilityMethods {
             writer.flush();
             System.out.println("CSV file generated successfully: " + fileName);
         } catch (IOException e) {
+            utils.LogUtils.logError(e);
             e.printStackTrace();
         }
     }
@@ -584,6 +590,7 @@ public class UtilityMethods {
             }
             System.out.println("success");
         } catch (IOException e) {
+            utils.LogUtils.logError(e);
             e.printStackTrace();
         }
     }
@@ -618,6 +625,7 @@ public class UtilityMethods {
             workbook.write(fileOut);
             System.out.println("Excel file 'FoodBill.xlsx' created successfully!");
         } catch (IOException e) {
+            utils.LogUtils.logError(e);
             e.printStackTrace();
         }
 
@@ -625,6 +633,7 @@ public class UtilityMethods {
         try {
             workbook.close();
         } catch (IOException e) {
+            utils.LogUtils.logError(e);
             e.printStackTrace();
         }
     }
@@ -674,6 +683,7 @@ public class UtilityMethods {
                 printerJob.defaultPage();
 
             } catch (Exception e) {
+                utils.LogUtils.logError(e);
                 e.printStackTrace();
             }
         }, "PrinterWarmupThread");
@@ -690,6 +700,7 @@ public class UtilityMethods {
                 while (rs.next()) comboBox.addItem(utils.TextNormalization.trimNullable(rs.getString(1)));
             }
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             throw new RuntimeException(e);
         }
     }
@@ -838,6 +849,7 @@ public class UtilityMethods {
             try {
                 job.print();
             } catch (PrinterException e) {
+                utils.LogUtils.logError(e);
                 e.printStackTrace();
             }
         }
@@ -883,6 +895,7 @@ public class UtilityMethods {
                 return dateTime; // parsed date with 00:00:00 time
             }
         } catch (DateTimeParseException e) {
+            utils.LogUtils.logError(e);
             throw new IllegalArgumentException("Date format should be dd-MM-yy", e);
         }
     }
@@ -894,6 +907,7 @@ public class UtilityMethods {
             Process p = processBuilder.start();
             return p;
         } catch (IOException e) {
+            utils.LogUtils.logError(e);
             throw new RuntimeException(e);
         }
 
@@ -920,6 +934,7 @@ public class UtilityMethods {
             }
 
         } catch (SQLException ex) {
+            utils.LogUtils.logError(ex);
             throw new RuntimeException("Error generating bill number.", ex);
         }
     }

@@ -100,6 +100,7 @@ public class InventoryScreen extends JFrame {
             }
 
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             e.printStackTrace();
         }
 

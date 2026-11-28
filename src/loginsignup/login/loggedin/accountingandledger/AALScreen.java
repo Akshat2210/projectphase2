@@ -143,6 +143,7 @@ public class AALScreen extends JFrame {
 
 
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             throw new RuntimeException(e);
         }
 
@@ -168,6 +169,7 @@ public class AALScreen extends JFrame {
             }
             customerList.setModel(model);
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             throw new RuntimeException(e);
         }
 

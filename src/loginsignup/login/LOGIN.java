@@ -155,6 +155,7 @@ public class LOGIN extends JFrame {
                         ) == JOptionPane.YES_OPTION;
                     }
                 } catch (SQLException ex) {
+                    utils.LogUtils.logError(ex);
                     MyClass.closeConnectionPool();
                     nullLoginParameters();
                     return;
@@ -170,6 +171,7 @@ public class LOGIN extends JFrame {
                             return;
                         }
                     } catch (SQLException ex) {
+                        utils.LogUtils.logError(ex);
                         MyClass.closeConnectionPool();
                         if (ex.getErrorCode() == CONSTANTS.SQL_DATABASE_ACCESS_DENIED_ERROR) {
                             JOptionPane.showMessageDialog(temp,
@@ -185,6 +187,7 @@ public class LOGIN extends JFrame {
                 try {
                     clearDataFolder();
                 } catch (java.io.IOException | SecurityException ex) {
+                    utils.LogUtils.logError(ex);
                     JOptionPane.showMessageDialog(LOGIN.this,
                             "Login succeeded, but the data folder could not be completely cleared.\n" + ex.getMessage(),
                             "Data folder cleanup", JOptionPane.WARNING_MESSAGE);

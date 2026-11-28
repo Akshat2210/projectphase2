@@ -45,7 +45,9 @@ public final class ProtectedDeletionBackup {
                         Files.setPosixFilePermissions(HOLDER, PosixFilePermissions.fromString("rw-------"));
                     }
                     Files.copy(temporary, output);
-                } catch (FileAlreadyExistsException ignored) { }
+                } catch (FileAlreadyExistsException ignored) {
+                    utils.LogUtils.logError(ignored);
+                     }
             } finally { Arrays.fill(password, '\0'); Files.deleteIfExists(temporary); }
         }
         String value = Files.readString(HOLDER, StandardCharsets.US_ASCII).strip();
@@ -92,7 +94,9 @@ public final class ProtectedDeletionBackup {
                     Files.move(temporary, destination, StandardCopyOption.ATOMIC_MOVE);
                     // A valid backup remains available even if rotation fails. Deletion must still stop.
                     try { rotatePassword(copiedPassword); }
-                    catch (Exception error) { throw new IOException("Backup saved at " + destination + ", but password rotation failed. Deletion was blocked.", error); }
+                    catch (Exception error) {
+                        utils.LogUtils.logError(error);
+                         throw new IOException("Backup saved at " + destination + ", but password rotation failed. Deletion was blocked.", error); }
                     return destination;
                 } finally { Files.deleteIfExists(temporary); }
             } finally { Arrays.fill(current, '\0'); }

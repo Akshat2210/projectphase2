@@ -49,6 +49,7 @@ public class ViewBackendBill extends JFrame {
                 try {
                     loadBillData(Integer.parseInt(searchID.getText()));
                 } catch (NumberFormatException ex) {
+                    utils.LogUtils.logError(ex);
                     JOptionPane.showMessageDialog(ViewBackendBill.this, "error", "error", JOptionPane.ERROR_MESSAGE);
                 }
                 searchID.setText("");
@@ -111,6 +112,7 @@ public class ViewBackendBill extends JFrame {
                     }
                 }
             } catch (SQLException ex) {
+                utils.LogUtils.logError(ex);
                 ex.printStackTrace();
             }
         });
@@ -147,6 +149,7 @@ public class ViewBackendBill extends JFrame {
                     }
                 }
             } catch (SQLException ex) {
+                utils.LogUtils.logError(ex);
                 ex.printStackTrace();
             }
         });
@@ -233,6 +236,7 @@ public class ViewBackendBill extends JFrame {
                 curBillID = billid;
             }
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             e.printStackTrace();
             throw new RuntimeException("Error loading bill data: " + e.getMessage(), e);
         }
@@ -247,6 +251,7 @@ public class ViewBackendBill extends JFrame {
                 return rs.getInt(1);
             }
         } catch (SQLException e) {
+            utils.LogUtils.logError(e);
             throw new RuntimeException(e);
         }
         return -1; // If no bills exist

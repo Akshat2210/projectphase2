@@ -170,6 +170,7 @@ public final class OrderSlipPdf {
         try {
             return new java.math.BigDecimal(text.trim()).signum() == 0 ? "" : text;
         } catch (NumberFormatException notNumeric) {
+            utils.LogUtils.logError(notNumeric);
             return text; // View Orders quantities such as 0/10 must remain unchanged.
         }
     }

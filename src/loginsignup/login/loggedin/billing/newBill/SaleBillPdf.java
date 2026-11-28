@@ -285,6 +285,7 @@ public final class SaleBillPdf {
         try {
             return new BigDecimal(value.toString().trim()).signum() == 0;
         } catch (NumberFormatException invalid) {
+            utils.LogUtils.logError(invalid);
             return false; // Never hide a value that could not be interpreted.
         }
     }
@@ -358,6 +359,7 @@ public final class SaleBillPdf {
             int serial = Integer.parseInt(value.toString().trim());
             return serial > 0 ? serial : null;
         } catch (NumberFormatException summaryRow) {
+            utils.LogUtils.logError(summaryRow);
             return null;
         }
     }
@@ -386,6 +388,7 @@ public final class SaleBillPdf {
                     low = scale;
                 } else high = scale;
             } catch (com.lowagie.text.DocumentException failure) {
+                utils.LogUtils.logError(failure);
                 throw new IllegalStateException("Could not measure office item text.", failure);
             }
         }
@@ -401,6 +404,7 @@ public final class SaleBillPdf {
         try {
             officeTextColumn(canvas, fitted, left, bottom, right, top).go();
         } catch (com.lowagie.text.DocumentException failure) {
+            utils.LogUtils.logError(failure);
             throw new IllegalStateException("Could not draw office item text.", failure);
         }
     }
