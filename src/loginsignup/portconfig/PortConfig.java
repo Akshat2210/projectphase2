@@ -61,10 +61,9 @@ public class PortConfig extends JFrame {
                     return;
                 }
                 if(!setPortInJson(port) || !setHostInJson(host))return;
-                if(setup) {
-                    dispose();
-                }
                 MyClass.loadConfiguration(setup);
+                dispose();
+                if (!setup && parentWindow != null) parentWindow.setVisible(true);
 
             }
         });
