@@ -47,7 +47,8 @@ public class DataDeletion extends JFrame {
 
         backButton.addActionListener(e -> dispose());
         addWindowListener(new java.awt.event.WindowAdapter() {
-            @Override public void windowClosed(java.awt.event.WindowEvent event) {
+            @Override
+            public void windowClosed(java.awt.event.WindowEvent event) {
                 if (parentWindow != null) parentWindow.setVisible(true);
             }
         });
@@ -115,15 +116,19 @@ public class DataDeletion extends JFrame {
         if (backupDirectory == null) return;
 
         final char[] recoveryPassword;
-        try { recoveryPassword = ProtectedDeletionBackup.recoveryPassword(); }
-        catch (java.io.IOException exception) {
+        try {
+            recoveryPassword = ProtectedDeletionBackup.recoveryPassword();
+        } catch (java.io.IOException exception) {
             utils.LogUtils.logError(exception);
             JOptionPane.showMessageDialog(this, "Could not prepare the recovery password: " + exception.getMessage(),
                     "Deletion blocked", JOptionPane.ERROR_MESSAGE);
             return;
         }
-        try { confirmDeleteTillDate(database, recoveryPassword, backupDirectory); }
-        finally { java.util.Arrays.fill(recoveryPassword, '\0'); }
+        try {
+            confirmDeleteTillDate(database, recoveryPassword, backupDirectory);
+        } finally {
+            java.util.Arrays.fill(recoveryPassword, '\0');
+        }
     }
 
     private java.nio.file.Path chooseBackupDirectory() {
@@ -165,8 +170,8 @@ public class DataDeletion extends JFrame {
         JTextField confirmation = new JTextField(24);
         Object[] fields = {
                 "Delete data through the selected date in database '" + database + "'.",
-                "Only fully billed order slips and their items will be deleted.",
-                "Any slip with an unbilled or partly billed item remains unchanged.",
+                "Only fully billed order slips whose items are not linked to a current bill will be deleted.",
+                "Any slip with an unbilled, partly billed, or current-bill-linked item remains unchanged.",
                 "Processing links to deleted fully billed slips are removed.",
                 "Select the cutoff date (inclusive):",
                 calendar,
@@ -211,7 +216,9 @@ public class DataDeletion extends JFrame {
         }
     }
 
-    /** Compacts history through cutoff (inclusive); called only after UI confirmation. */
+    /**
+     * Compacts history through cutoff (inclusive); called only after UI confirmation.
+     */
     private java.nio.file.Path deleteTill(String database, LocalDate cutoff, char[] recoveryPassword,
                                           java.nio.file.Path backupDirectory) throws Exception {
         if (database == null || cutoff == null ||
@@ -269,10 +276,10 @@ public class DataDeletion extends JFrame {
 
                 // Carry deleted movements into the ledger opening; current TotalQuantity stays unchanged.
                 executeCutoff(connection, "UPDATE inventory i JOIN (" +
-                        "SELECT bd.DesignID, SUM(bd.quantity) AS quantity FROM billdetails bd " +
-                        "JOIN bills b ON b.BillID = bd.BillID WHERE b.date < ? GROUP BY bd.DesignID" +
-                        ") x ON x.DesignID = i.DESIGNID SET i.openingstock = COALESCE(i.openingstock,0) " +
-                        "- COALESCE(x.quantity,0)",
+                                "SELECT bd.DesignID, SUM(bd.quantity) AS quantity FROM billdetails bd " +
+                                "JOIN bills b ON b.BillID = bd.BillID WHERE b.date < ? GROUP BY bd.DesignID" +
+                                ") x ON x.DesignID = i.DESIGNID SET i.openingstock = COALESCE(i.openingstock,0) " +
+                                "- COALESCE(x.quantity,0)",
                         endExclusive, 1);
 
                 // Detach surviving children before ON DELETE CASCADE can remove them.
@@ -286,12 +293,14 @@ public class DataDeletion extends JFrame {
                 executeCutoff(connection, "DELETE FROM journalentry WHERE date < ?", endExclusive, 1);
                 executeCutoff(connection, "DELETE FROM transactions WHERE date < ?", endExclusive, 1);
                 executeCutoff(connection, "DELETE FROM bills WHERE date < ?", endExclusive, 1);
-                // Do not delete a partly billed/unbilled slip: its reservation remains part of current stock.
+                // Do not delete a partly billed/unbilled slip, or a slip still referenced by a surviving bill.
                 // Item rows cascade; send_items retains its records with the deleted slip links set to NULL.
                 executeCutoff(connection, "DELETE FROM order_slips_main m WHERE m.created_at < ? AND NOT EXISTS (" +
-                        "SELECT 1 FROM order_slips s WHERE s.slip_id = m.slip_id " +
-                        "AND COALESCE(s.billed_quantity, 0) <> COALESCE(s.quantity, 0))",
-                        endExclusive, 1);
+                                "SELECT 1 FROM order_slips s WHERE s.slip_id = m.slip_id " +
+                                "AND COALESCE(s.billed_quantity, 0) <> COALESCE(s.quantity, 0)) AND NOT EXISTS (" +
+                                "SELECT 1 FROM order_slips s JOIN billdetails bd ON bd.OrderSlipNumber = s.item_id " +
+                                "JOIN bills b ON b.BillID = bd.BillID WHERE s.slip_id = m.slip_id AND b.date >= ?)",
+                        endExclusive, 2);
 
                 try (PreparedStatement statement = connection.prepareStatement(
                         "INSERT INTO journalentry (transaction_type,date,accountname,remark,billid,transaction_id,debit,credit) " +
