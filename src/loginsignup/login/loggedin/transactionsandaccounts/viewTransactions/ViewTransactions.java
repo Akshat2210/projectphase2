@@ -78,8 +78,8 @@ public class ViewTransactions extends JFrame {
         Path pdf = null;
         printPanaButton.setEnabled(false);
         try {
-            List<TransactionPDF.Entry> entries = fetchPanaEntries(range);
-            pdf = TransactionPDF.save(range, entries, MyClass.login.getDatabase(), Path.of("data"));
+            PanaData pana = fetchPanaEntries(range);
+            pdf = TransactionPDF.save(range, pana.entries(), pana.openingBalance(), MyClass.login.getDatabase(), Path.of("data"));
             BrowserPdfPrint.openPrintDialog(pdf);
         } catch (InterruptedException interrupted) {
             utils.LogUtils.logError(interrupted);
@@ -96,22 +96,21 @@ public class ViewTransactions extends JFrame {
     }
 
     /** Additional read-only export queries; the screen query and all accounting writes are unchanged. */
-    private List<TransactionPDF.Entry> fetchPanaEntries(TransactionPDF.DateRange range) throws SQLException {
-        List<TransactionPDF.Entry> entries = new ArrayList<>();
+    private PanaData fetchPanaEntries(TransactionPDF.DateRange range) throws SQLException {
+        List<TransactionPDF.Entry> allEntries = new ArrayList<>();
         String payments = "SELECT customer_name, amount, date, remark FROM transactions "
-                + "WHERE date >= ? AND date <= ? ORDER BY date, transaction_id";
+                + "WHERE date <= ? ORDER BY date, transaction_id";
         String journals = "SELECT id, date, accountname, remark, debit, credit, journal_group_id FROM journalentry "
-                + "WHERE transaction_type = 'direct' AND date >= ? AND date <= ? ORDER BY date, id";
+                + "WHERE transaction_type = 'direct' AND date <= ? ORDER BY date, id";
         try (Connection connection = MyClass.createConnection();
              PreparedStatement paymentStatement = connection.prepareStatement(payments);
              PreparedStatement journalStatement = connection.prepareStatement(journals)) {
             for (PreparedStatement statement : new PreparedStatement[]{paymentStatement, journalStatement}) {
-                statement.setDate(1, java.sql.Date.valueOf(range.from()));
-                statement.setDate(2, java.sql.Date.valueOf(range.to()));
+                statement.setDate(1, java.sql.Date.valueOf(range.to()));
             }
             try (ResultSet rows = paymentStatement.executeQuery()) {
                 while (rows.next()) {
-                    entries.add(new TransactionPDF.Entry(rows.getDate("date").toLocalDate(), rows.getBigDecimal("amount"),
+                    allEntries.add(new TransactionPDF.Entry(rows.getDate("date").toLocalDate(), rows.getBigDecimal("amount"),
                             rows.getString("customer_name"), rows.getString("remark"), ""));
                 }
             }
@@ -128,11 +127,18 @@ public class ViewTransactions extends JFrame {
                 }
             }
             for (Map.Entry<String, List<PanaJournalLine>> group : groups.entrySet()) {
-                addJournalPanaEntries(entries, group.getKey(), group.getValue());
+                addJournalPanaEntries(allEntries, group.getKey(), group.getValue());
             }
         }
-        entries.sort(java.util.Comparator.comparing(TransactionPDF.Entry::date));
-        return entries;
+        allEntries.sort(java.util.Comparator.comparing(TransactionPDF.Entry::date));
+        BigDecimal openingBalance = allEntries.stream()
+                .filter(entry -> entry.date().isBefore(range.from()))
+                .map(TransactionPDF.Entry::amount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        List<TransactionPDF.Entry> entries = allEntries.stream()
+                .filter(entry -> !entry.date().isBefore(range.from()))
+                .toList();
+        return new PanaData(entries, openingBalance);
     }
 
     private static void addJournalPanaEntries(List<TransactionPDF.Entry> entries, String group,
@@ -160,6 +166,8 @@ public class ViewTransactions extends JFrame {
     }
 
     private record PanaJournalLine(LocalDate date, String account, String remark, BigDecimal debit, BigDecimal credit) { }
+
+    private record PanaData(List<TransactionPDF.Entry> entries, BigDecimal openingBalance) { }
 
     public void init() {
         setContentPane(panel);
