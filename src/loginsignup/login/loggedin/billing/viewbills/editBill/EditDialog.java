@@ -264,7 +264,7 @@ public class EditDialog extends JDialog {
                     if (column == 0 || column == 1 || column == 13 || column == 15 || column == 16) return false;
                     Object source = getValueAt(row, 1);
                     boolean linked = source != null && !source.toString().isEmpty();
-                    return (column != 3 && column != 4) || !linked;
+                    return column != 4 || !linked;
                 }
             };
             java.util.Map<Integer, java.util.Map<String, Object>> originals = new java.util.LinkedHashMap<>();
