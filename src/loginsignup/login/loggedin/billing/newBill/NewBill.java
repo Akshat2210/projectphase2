@@ -426,7 +426,6 @@ public class NewBill extends JFrame {
         try {
             return new BigDecimal(value.toString().trim());
         } catch (NumberFormatException ex) {
-            utils.LogUtils.logError(ex);
             return BigDecimal.ZERO; // Preserve existing invalid-input handling for now.
         }
     }
@@ -764,7 +763,6 @@ public class NewBill extends JFrame {
                 try {
                     quantity = (tableModel.getValueAt(row, quantityIndex) == null || tableModel.getValueAt(row, quantityIndex).toString().trim().isEmpty()) ? 0 : Integer.parseInt(tableModel.getValueAt(row, quantityIndex).toString().trim());
                 } catch (NumberFormatException ex) {
-                    utils.LogUtils.logError(ex);
                     tableModel.setValueAt("", row, col);
 
                 }
@@ -937,7 +935,6 @@ public class NewBill extends JFrame {
             try {
                 quantity = Integer.parseInt(quantityText);
             } catch (NumberFormatException exception) {
-                utils.LogUtils.logError(exception);
                 JOptionPane.showMessageDialog(NewBill.this, "Please enter a whole quantity greater than zero in row " + (row + 1) + ".");
                 return false;
             }

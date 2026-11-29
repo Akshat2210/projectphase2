@@ -84,7 +84,6 @@ public class PortConfig extends JFrame {
             port = enteredPort.isEmpty() ? 3306 : Integer.parseInt(enteredPort);
             if (port < 1 || port > 65535) throw new NumberFormatException();
         } catch (NumberFormatException exception) {
-            utils.LogUtils.logError(exception);
             JOptionPane.showMessageDialog(this, "Port must be a number between 1 and 65535.",
                     "Invalid port", JOptionPane.ERROR_MESSAGE);
             return;
@@ -205,7 +204,6 @@ public class PortConfig extends JFrame {
                 if (InetAddress.getByName(address) instanceof Inet4Address) candidates.add(address);
             }
         } catch (Exception ignored) {
-            utils.LogUtils.logError(ignored);
             // Tailscale is optional; active local interfaces are still scanned.
         } finally {
             if (process != null && process.isAlive()) process.destroyForcibly();
@@ -221,7 +219,6 @@ public class PortConfig extends JFrame {
                     && greeting[3] == 0
                     && (greeting[4] & 255) == 10;
         } catch (IOException ignored) {
-            utils.LogUtils.logError(ignored);
             return false;
         }
     }
@@ -346,7 +343,6 @@ public class PortConfig extends JFrame {
             portNumber = Integer.parseInt(port);
             if (portNumber < 1 || portNumber > 65535) throw new NumberFormatException();
         } catch (NumberFormatException exception) {
-            utils.LogUtils.logError(exception);
             JOptionPane.showMessageDialog(null, "Port must be a number between 1 and 65535.",
                     "Invalid port", JOptionPane.ERROR_MESSAGE);
             return false;

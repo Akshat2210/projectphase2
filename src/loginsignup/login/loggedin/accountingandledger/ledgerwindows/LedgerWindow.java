@@ -228,7 +228,6 @@ class GetData {
                         try {
                             values[DATE_COLUMN_INDEX] = LocalDate.parse(dateValue, DateTimeFormatter.ofPattern("yyyy-MM-dd")).format(DateTimeFormatter.ofPattern("dd-MM-yy"));
                         } catch (java.time.format.DateTimeParseException e) {
-                            utils.LogUtils.logError(e);
                             values[DATE_COLUMN_INDEX] = LocalDate.parse(dateValue, DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")).format(DateTimeFormatter.ofPattern("dd-MM-yy"));
                         }
                     } else values[DATE_COLUMN_INDEX] = "";
