@@ -22,7 +22,7 @@ public final class OrderSlipPdf {
     }
 
     static SlipData read(Connection connection, int slipId) throws SQLException {
-        String sql = "SELECT m.slip_id, m.created_at, m.customer_name, m.slip_type,"
+        String sql = "SELECT m.slip_id, m.slip_number, m.created_at, m.customer_name, m.slip_type,"
                 + " i.item_id, i.design_id, i.item_name, i.quantity, i.plating_grams,"
                 + " i.raw_material_price, i.other_details FROM order_slips_main m"
                 + " LEFT JOIN order_slips i ON i.slip_id = m.slip_id"
@@ -35,6 +35,8 @@ public final class OrderSlipPdf {
                     if (data == null) {
                         data = new SlipData();
                         data.id = result.getInt("slip_id");
+                        long number = result.getLong("slip_number");
+                        data.number = result.wasNull() ? null : number;
                         Timestamp date = result.getTimestamp("created_at");
                         data.date = date == null ? "" : date.toLocalDateTime().format(DateTimeFormatter.ofPattern("dd-MM-yyyy"));
                         data.customer = utils.TextNormalization.trimNullable(result.getString("customer_name"));
@@ -116,7 +118,7 @@ public final class OrderSlipPdf {
                 @Override
                 public void onEndPage(PdfWriter w, Document d) {
                     ColumnText.showTextAligned(w.getDirectContent(), Element.ALIGN_LEFT,
-                            new Phrase("Order slip " + slip.id + " | " + value(slip.customer), small), d.left(), 24, 0);
+                            new Phrase("Order slip " + displayNumber(slip) + " | " + value(slip.customer), small), d.left(), 24, 0);
                     ColumnText.showTextAligned(w.getDirectContent(), Element.ALIGN_RIGHT,
                             new Phrase("Page " + w.getPageNumber(), small), d.right(), 24, 0);
                 }
@@ -126,7 +128,7 @@ public final class OrderSlipPdf {
             try {
                 PdfPTable details = new PdfPTable(new float[]{1, 1, 2});
                 details.setWidthPercentage(100);
-                details.addCell(cell(String.valueOf(slip.id), bold));
+                details.addCell(cell(displayNumber(slip), bold));
                 details.addCell(cell(slip.date, bold));
                 details.addCell(cell(slip.customer, bold));
                 PdfPCell type = cell(value(slip.type), bold);
@@ -175,8 +177,13 @@ public final class OrderSlipPdf {
         }
     }
 
+    private static String displayNumber(SlipData slip) {
+        return slip.number == null ? "ID " + slip.id : slip.number.toString();
+    }
+
     static final class SlipData {
         int id;
+        Long number;
         String date, customer, type;
         final List<String[]> rows = new ArrayList<>();
     }

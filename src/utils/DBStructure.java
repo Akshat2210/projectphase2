@@ -86,11 +86,16 @@ public class DBStructure {
     // ====================== order_slips_main ======================
     public static final String ORDER_SLIPS_MAIN_TABLE = "order_slips_main";
     public static final String ORDER_SLIPS_MAIN_SLIP_ID = "slip_id";
+    public static final String ORDER_SLIPS_MAIN_SLIP_NUMBER = "slip_number";
     public static final String ORDER_SLIPS_MAIN_SLIP_TYPE = "slip_type";
     public static final String ORDER_SLIPS_MAIN_CREATED_AT = "created_at";
     public static final String ORDER_SLIPS_MAIN_CUSTOMER_NAME = "customer_name";
     public static final String ORDER_SLIPS_MAIN_STATUS = "STATUS";
 
+
+    public static final String ORDER_SLIP_NUMBER_COUNTERS_TABLE = "order_slip_number_counters";
+    public static final String ORDER_SLIP_NUMBER_COUNTERS_SLIP_TYPE = "slip_type";
+    public static final String ORDER_SLIP_NUMBER_COUNTERS_NEXT_NUMBER = "next_number";
 
     // ====================== ordertype ======================
     public static final String ORDERTYPE_TABLE = "ordertype";
@@ -198,6 +203,45 @@ public class DBStructure {
     public static final String RECEIVE_ITEMS_REMARK = "receive_item_remark";
 
 
+    /** Allocate under the caller's transaction; rollback releases the unused number. */
+    public static long allocateOrderSlipNumber(Connection connection, String slipType) throws SQLException {
+        String type = TextNormalization.trimToEmpty(slipType);
+        if (type.isEmpty()) throw new SQLException("Select an order-slip type before numbering.");
+        if (connection.getAutoCommit()) throw new SQLException("Order-slip numbering requires an active transaction.");
+        String counters = ORDER_SLIP_NUMBER_COUNTERS_TABLE;
+        try (PreparedStatement create = connection.prepareStatement("INSERT INTO " + counters
+                + " (slip_type, next_number) VALUES (?, 1) ON DUPLICATE KEY UPDATE next_number = next_number")) {
+            create.setString(1, type);
+            create.executeUpdate();
+        }
+        long assigned;
+        try (PreparedStatement lock = connection.prepareStatement("SELECT next_number FROM " + counters
+                + " WHERE slip_type = ? FOR UPDATE")) {
+            lock.setString(1, type);
+            try (ResultSet row = lock.executeQuery()) {
+                if (!row.next()) throw new SQLException("Order-slip counter could not be locked.");
+                assigned = row.getLong(1);
+            }
+        }
+        try (PreparedStatement highest = connection.prepareStatement("SELECT COALESCE(MAX(" + ORDER_SLIPS_MAIN_SLIP_NUMBER
+                + "), 0) FROM " + ORDER_SLIPS_MAIN_TABLE + " WHERE " + ORDER_SLIPS_MAIN_SLIP_TYPE + " = ?")) {
+            highest.setString(1, type);
+            try (ResultSet row = highest.executeQuery()) {
+                row.next();
+                assigned = Math.max(assigned, Math.addExact(row.getLong(1), 1));
+            }
+        } catch (ArithmeticException overflow) {
+            LogUtils.logError(overflow);
+            throw new SQLException("Order-slip numbering limit reached.", overflow);
+        }
+        if (assigned <= 0 || assigned == Long.MAX_VALUE) throw new SQLException("Invalid order-slip counter value.");
+        try (PreparedStatement update = connection.prepareStatement("UPDATE " + counters + " SET next_number = ? WHERE slip_type = ?")) {
+            update.setLong(1, assigned + 1);
+            update.setString(2, type);
+            if (update.executeUpdate() != 1) throw new SQLException("Order-slip counter could not be advanced.");
+        }
+        return assigned;
+    }
     public static String getInventoryItemName(String designID) {
         String query = "select " + INVENTORY_ITEM_NAME + " from " + INVENTORY_TABLE + " where " + INVENTORY_DESIGN_ID + " = ?";
         try (Connection con = MyClass.createConnection(); PreparedStatement pstmt = con.prepareStatement(query)) {

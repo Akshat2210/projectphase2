@@ -151,10 +151,12 @@ DROP TABLE IF EXISTS `order_slips_main`;
 CREATE TABLE `order_slips_main` (
   `slip_id` int NOT NULL AUTO_INCREMENT,
   `slip_type` varchar(50) DEFAULT NULL,
+  `slip_number` bigint DEFAULT NULL,
   `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
   `customer_name` varchar(50) DEFAULT NULL,
   `STATUS` int DEFAULT NULL,
-  PRIMARY KEY (`slip_id`)
+  PRIMARY KEY (`slip_id`),
+  UNIQUE KEY `uq_order_slips_type_number` (`slip_type`,`slip_number`)
 ) ENGINE=InnoDB AUTO_INCREMENT=171 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
@@ -162,6 +164,13 @@ CREATE TABLE `order_slips_main` (
 -- Table structure for table `ordertype`
 --
 
+-- Per-type order-slip counters are updated inside the slip submission transaction.
+DROP TABLE IF EXISTS `order_slip_number_counters`;
+CREATE TABLE `order_slip_number_counters` (
+  `slip_type` varchar(50) NOT NULL,
+  `next_number` bigint NOT NULL,
+  PRIMARY KEY (`slip_type`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 DROP TABLE IF EXISTS `ordertype`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;

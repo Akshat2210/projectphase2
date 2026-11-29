@@ -122,9 +122,13 @@ public class ViewOrders extends JFrame {
 
             billIDLabel.setText(String.valueOf(slipId));
             this.id = slipId;
-            query = "SELECT DATE_FORMAT(created_at, '%d-%m-%y') AS formatted_date FROM order_slips WHERE slip_id = " + id + ";";
+            query = "SELECT DATE_FORMAT(created_at, '%d-%m-%y') AS formatted_date, slip_number FROM order_slips_main WHERE slip_id = " + id + ";";
             try (ResultSet rs = stmt2.executeQuery(query);) {
-                if (rs.next()) dateLabel.setText("date: " + rs.getString(1));
+                if (rs.next()) {
+                    dateLabel.setText("date: " + rs.getString(1));
+                    long number = rs.getLong("slip_number");
+                    billIDLabel.setText(rs.wasNull() ? "ID " + slipId : "Slip " + number + " | ID " + slipId);
+                }
             }
         } catch (SQLException e) {
             utils.LogUtils.logError(e);
