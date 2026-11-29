@@ -36,7 +36,7 @@ tempBack.bat
 work/
 *.logs
 workflow.json
-
+*.log
 
 
 
