@@ -165,8 +165,9 @@ public class DataDeletion extends JFrame {
         JTextField confirmation = new JTextField(24);
         Object[] fields = {
                 "Delete data through the selected date in database '" + database + "'.",
-                "This includes order slips and their items, even partly billed or unbilled slips.",
-                "Order-slip cleanup restores only unbilled reserved stock and removes processing links to deleted slips.",
+                "Only fully billed order slips and their items will be deleted.",
+                "Any slip with an unbilled or partly billed item remains unchanged.",
+                "Processing links to deleted fully billed slips are removed.",
                 "Select the cutoff date (inclusive):",
                 calendar,
                 "A complete encrypted SQL backup will be saved in:",
@@ -285,17 +286,12 @@ public class DataDeletion extends JFrame {
                 executeCutoff(connection, "DELETE FROM journalentry WHERE date < ?", endExclusive, 1);
                 executeCutoff(connection, "DELETE FROM transactions WHERE date < ?", endExclusive, 1);
                 executeCutoff(connection, "DELETE FROM bills WHERE date < ?", endExclusive, 1);
-                // An order already reserved its full quantity from current stock. Once its history is
-                // removed, return only the part that was never billed; fully billed rows add back zero.
-                executeCutoff(connection, "UPDATE inventory i JOIN (" +
-                        "SELECT s.design_id, SUM(COALESCE(s.quantity,0) - COALESCE(s.billed_quantity,0)) AS quantity " +
-                        "FROM order_slips s JOIN order_slips_main m ON m.slip_id = s.slip_id " +
-                        "WHERE m.created_at < ? AND s.design_id IS NOT NULL GROUP BY s.design_id" +
-                        ") x ON x.design_id = i.DESIGNID SET i.TotalQuantity = i.TotalQuantity + x.quantity",
-                        endExclusive, 1);
-                // History cleanup rather than cancellation: child item rows cascade.
+                // Do not delete a partly billed/unbilled slip: its reservation remains part of current stock.
                 // Item rows cascade; send_items retains its records with the deleted slip links set to NULL.
-                executeCutoff(connection, "DELETE FROM order_slips_main WHERE created_at < ?", endExclusive, 1);
+                executeCutoff(connection, "DELETE FROM order_slips_main m WHERE m.created_at < ? AND NOT EXISTS (" +
+                        "SELECT 1 FROM order_slips s WHERE s.slip_id = m.slip_id " +
+                        "AND COALESCE(s.billed_quantity, 0) <> COALESCE(s.quantity, 0))",
+                        endExclusive, 1);
 
                 try (PreparedStatement statement = connection.prepareStatement(
                         "INSERT INTO journalentry (transaction_type,date,accountname,remark,billid,transaction_id,debit,credit) " +
