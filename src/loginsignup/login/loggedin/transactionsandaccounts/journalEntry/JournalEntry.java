@@ -32,6 +32,13 @@ public class JournalEntry extends JFrame {
     private JTextField textField1;
     private JTextField textField2;
     private final TransactionsScreen parentWindow;
+    private boolean submissionBlocked;
+
+    private static final class UnknownSaveOutcomeException extends SQLException {
+        private UnknownSaveOutcomeException(Throwable cause) {
+            super("The journal save outcome is uncertain.", cause);
+        }
+    }
 
     public JournalEntry(TransactionsScreen parentWindow) {
         this.parentWindow = parentWindow;
@@ -92,6 +99,7 @@ public class JournalEntry extends JFrame {
     }
 
     private void submitDirectJournal() {
+        if (submissionBlocked) return;
         String creditAccount = (String) comboBox2.getSelectedItem();
         String debitAccount = (String) comboBox3.getSelectedItem();
         String amountText = textField1.getText().trim();
@@ -142,15 +150,21 @@ public class JournalEntry extends JFrame {
         String customerBalanceQuery = "UPDATE " + DBStructure.CUSTOMERS_TABLE + " SET " +
                 DBStructure.CUSTOMERS_BALANCE + " = " + DBStructure.CUSTOMERS_BALANCE + " + ? WHERE " +
                 DBStructure.CUSTOMERS_CUSTOMER_NAME + " = ?";
+        String journalGroupId = UUID.randomUUID().toString();
+        String reconciliationKey = "Journal group: " + journalGroupId + "\nDate: " + entryDate
+                + "\nCredit: " + creditAccount + "\nDebit: " + debitAccount;
 
         try (Connection connection = MyClass.createConnection();
              PreparedStatement journalStatement = connection.prepareStatement(journalQuery);
              PreparedStatement customerBalanceStatement = connection.prepareStatement(customerBalanceQuery)) {
             boolean originalAutoCommit = connection.getAutoCommit();
+            boolean restoreAutoCommit = false;
+            boolean outcomeUncertain = false;
+            boolean commitStarted = false;
             try {
                 connection.setAutoCommit(false);
+                restoreAutoCommit = true;
 
-                String journalGroupId = UUID.randomUUID().toString();
                 addJournalLine(journalStatement, entryDate, creditAccount, remark, amount, BigDecimal.ZERO, journalGroupId);
                 addJournalLine(journalStatement, entryDate, debitAccount, remark, BigDecimal.ZERO, amount, journalGroupId);
                 journalStatement.executeBatch();
@@ -158,13 +172,41 @@ public class JournalEntry extends JFrame {
                 updateCustomerBalance(customerBalanceStatement, creditAccount, amount.negate());
                 updateCustomerBalance(customerBalanceStatement, debitAccount, amount);
 
+                commitStarted = true;
                 connection.commit();
-            } catch (SQLException exception) {
-                utils.LogUtils.logError(exception);
-                connection.rollback();
-                throw exception;
+            } catch (SQLException | RuntimeException failure) {
+                utils.LogUtils.logError(failure);
+                if (commitStarted) {
+                    outcomeUncertain = true;
+                    closeUncertainConnection(connection, failure);
+                    throw new UnknownSaveOutcomeException(failure);
+                }
+                if (!restoreAutoCommit) {
+                    // The transaction mode was never entered, so no save could have started.
+                    if (failure instanceof SQLException sqlFailure) throw sqlFailure;
+                    throw new SQLException("Could not start the direct-journal transaction.", failure);
+                }
+                try {
+                    connection.rollback();
+                } catch (SQLException | RuntimeException rollbackFailure) {
+                    utils.LogUtils.logError(rollbackFailure);
+                    failure.addSuppressed(rollbackFailure);
+                    outcomeUncertain = true;
+                    closeUncertainConnection(connection, failure);
+                    throw new UnknownSaveOutcomeException(failure);
+                }
+                if (failure instanceof SQLException sqlFailure) throw sqlFailure;
+                throw new SQLException("Direct journal was not saved; rollback was confirmed.", failure);
             } finally {
-                connection.setAutoCommit(originalAutoCommit);
+                if (restoreAutoCommit && !outcomeUncertain) {
+                    try {
+                        connection.setAutoCommit(originalAutoCommit);
+                    } catch (SQLException | RuntimeException restoreFailure) {
+                        // Commit or rollback is already confirmed; do not misreport it as an unknown save.
+                        utils.LogUtils.logError(restoreFailure);
+                        closeConnection(connection, restoreFailure);
+                    }
+                }
             }
 
             textField1.setText("");
@@ -172,9 +214,42 @@ public class JournalEntry extends JFrame {
             comboBox2.setSelectedIndex(0);
             comboBox3.setSelectedIndex(0);
             JOptionPane.showMessageDialog(this, "Direct journal entry saved.");
+        } catch (UnknownSaveOutcomeException failure) {
+            blockUncertainSubmission(reconciliationKey, failure);
         } catch (SQLException exception) {
             utils.LogUtils.logError(exception);
             JOptionPane.showMessageDialog(this, "Could not save journal entry: " + exception.getMessage());
+        }
+    }
+
+    private void blockUncertainSubmission(String reconciliationKey, SQLException failure) {
+        submissionBlocked = true;
+        submitButton.setEnabled(false);
+        utils.LogUtils.logError(failure);
+        JOptionPane.showMessageDialog(this,
+                "The database did not confirm whether this direct journal was saved.\n"
+                        + "Do not submit it again. Reopen the journal/ledger and reconcile using:\n\n"
+                        + reconciliationKey,
+                "Journal save outcome uncertain", JOptionPane.ERROR_MESSAGE);
+    }
+
+    private static void closeUncertainConnection(Connection connection, Exception failure) {
+        try {
+            connection.abort(Runnable::run);
+        } catch (SQLException | RuntimeException abortFailure) {
+            utils.LogUtils.logError(abortFailure);
+            failure.addSuppressed(abortFailure);
+        } finally {
+            closeConnection(connection, failure);
+        }
+    }
+
+    private static void closeConnection(Connection connection, Exception failure) {
+        try {
+            connection.close();
+        } catch (SQLException | RuntimeException closeFailure) {
+            utils.LogUtils.logError(closeFailure);
+            failure.addSuppressed(closeFailure);
         }
     }
 
