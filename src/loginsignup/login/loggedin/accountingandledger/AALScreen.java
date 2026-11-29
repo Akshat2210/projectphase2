@@ -24,6 +24,7 @@ public class AALScreen extends JFrame {
     private JButton journalEntryButton;
     private JPanel panel;
     private JPanel subPanel;
+    private JButton trialBalanceButton;
 
     public AALScreen() {
 
@@ -105,6 +106,12 @@ public class AALScreen extends JFrame {
             LedgerWindow ledgerWindow = new LedgerWindow(AALScreen.this);
             ledgerWindow.init("Cash", LedgerWindow.CASHBOOK_MODE);
             ledgerWindow.setVisible(true);
+        });
+        trialBalanceButton.addActionListener(e -> {
+            LedgerWindow ledgerWindow = new LedgerWindow(AALScreen.this);
+            ledgerWindow.init("Trial Balance", LedgerWindow.TRIAL_BALANCE_MODE);
+            ledgerWindow.setVisible(true);
+            setVisible(false);
         });
         journalEntryButton.addActionListener(e -> {
             LedgerWindow ledgerWindow = new LedgerWindow(AALScreen.this);
