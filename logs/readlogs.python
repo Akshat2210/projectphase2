@@ -1,4 +1,4 @@
-"""Read-only Java exception log explorer. Run: python logs/readlogs.python"""
+"""Java exception log explorer. Run: python logs/readlogs.python"""
 from __future__ import annotations
 
 import csv
@@ -87,8 +87,8 @@ class LogViewer(tk.Tk):
         self.loading = False
         self.search_job = None
         self.search = tk.StringVar()
-        self.kind = tk.StringVar(value="All errors")
-        self.caller = tk.StringVar(value="All locations")
+        self.kinds = set()
+        self.callers = set()
         self.start_date, self.end_date = tk.StringVar(), tk.StringVar()
         self.grouped = tk.BooleanVar(value=False)
         self.status = tk.StringVar(value="Choose Exception logs to start.")
@@ -118,7 +118,7 @@ class LogViewer(tk.Tk):
         tk.Label(sidebar, text="Find the story behind an error", bg="#14243c", fg="#a9bedb", wraplength=165, justify="left").pack(anchor="w", padx=22, pady=(0, 28))
         for title, action in [("Overview", self.overview), ("Exception logs", self.show_exceptions), ("Choose log folder", self.choose_folder), ("How to use", self.help)]:
             tk.Button(sidebar, text=title, command=action, bg="#203954", fg="white", activebackground="#31567d", activeforeground="white", relief="flat", anchor="w", padx=14, pady=12, cursor="hand2").pack(fill="x", padx=12, pady=5)
-        tk.Label(sidebar, text="READ ONLY\nYour original logs stay untouched.", bg="#14243c", fg="#a9bedb", wraplength=170, justify="left").pack(side="bottom", padx=18, pady=22)
+        tk.Label(sidebar, text="FILTER, EXPORT\nOR DELETE MATCHING LOGS", bg="#14243c", fg="#a9bedb", wraplength=170, justify="left").pack(side="bottom", padx=18, pady=22)
         main = ttk.Frame(self, padding=20)
         main.pack(side="left", fill="both", expand=True)
         head = ttk.Frame(main)
@@ -142,12 +142,10 @@ class LogViewer(tk.Tk):
         filters.pack(fill="x", pady=(0, 8))
         ttk.Label(filters, text="Search").pack(side="left")
         ttk.Entry(filters, textvariable=self.search, width=28).pack(side="left", padx=8, fill="x", expand=True)
-        self.kind_box = ttk.Combobox(filters, textvariable=self.kind, state="readonly", width=23, values=["All errors"])
-        self.kind_box.pack(side="left", padx=4)
-        self.caller_box = ttk.Combobox(filters, textvariable=self.caller, state="readonly", width=26, values=["All locations"])
-        self.caller_box.pack(side="left", padx=4)
-        for box in (self.kind_box, self.caller_box):
-            box.bind("<<ComboboxSelected>>", lambda event: self.apply_filters())
+        self.kind_button = ttk.Button(filters, text="Errors: all", command=lambda: self.choose_values("errors"))
+        self.kind_button.pack(side="left", padx=4)
+        self.caller_button = ttk.Button(filters, text="Locations: all", command=lambda: self.choose_values("locations"))
+        self.caller_button.pack(side="left", padx=4)
         dates = ttk.Frame(main)
         dates.pack(fill="x", pady=(0, 12))
         ttk.Label(dates, text="From (YYYY-MM-DD)").pack(side="left")
@@ -183,6 +181,7 @@ class LogViewer(tk.Tk):
         ttk.Button(toolbar, text="Copy trace", command=self.copy_trace).pack(side="right", padx=3)
         ttk.Button(toolbar, text="Open folder", command=self.open_folder).pack(side="right", padx=3)
         ttk.Button(toolbar, text="Export list CSV", command=self.export).pack(side="right", padx=3)
+        ttk.Button(toolbar, text="Delete matching logs…", command=self.delete_matching).pack(side="right", padx=3)
         notebook = ttk.Notebook(detail)
         notebook.pack(fill="both", expand=True)
         self.trace = self.text_tab(notebook, "Full stack trace")
@@ -235,8 +234,9 @@ class LogViewer(tk.Tk):
                 self.status.set("Could not scan: " + error)
             else:
                 self.records, self.errors = result
-                self.kind_box["values"] = ["All errors"] + sorted({r.kind for r in self.records})
-                self.caller_box["values"] = ["All locations"] + sorted({r.caller for r in self.records})
+                self.kinds.intersection_update({r.kind for r in self.records})
+                self.callers.intersection_update({r.caller for r in self.records})
+                self._update_filter_buttons()
                 signatures = Counter(r.signature for r in self.records)
                 for widget, value in zip(self.stats, (len(self.records), len({r.kind for r in self.records}), len({r.caller for r in self.records}), sum(v > 1 for v in signatures.values()))):
                     widget.configure(text=str(value))
@@ -259,8 +259,8 @@ class LogViewer(tk.Tk):
             self.status.set("Use dates YYYY-MM-DD with From no later than To.")
             return
         query = self.search.get().casefold().strip()
-        self.filtered = [r for r in self.records if (self.kind.get() == "All errors" or r.kind == self.kind.get())
-                         and (self.caller.get() == "All locations" or r.caller == self.caller.get())
+        self.filtered = [r for r in self.records if (not self.kinds or r.kind in self.kinds)
+                         and (not self.callers or r.caller in self.callers)
                          and (not start or r.when.date() >= start) and (not end or r.when.date() <= end)
                          and (not query or query in (r.trace + " " + r.caller + " " + r.kind).casefold())]
         self.tree.delete(*self.tree.get_children())
@@ -303,11 +303,90 @@ class LogViewer(tk.Tk):
 
     def clear_filters(self):
         self.search.set("")
-        self.kind.set("All errors")
-        self.caller.set("All locations")
+        self.kinds.clear()
+        self.callers.clear()
+        self._update_filter_buttons()
         self.start_date.set("")
         self.end_date.set("")
         self.apply_filters()
+
+    def _update_filter_buttons(self):
+        self.kind_button.configure(text="Errors: all" if not self.kinds else f"Errors: {len(self.kinds)} selected")
+        self.caller_button.configure(text="Locations: all" if not self.callers else f"Locations: {len(self.callers)} selected")
+
+    def choose_values(self, target):
+        is_kind = target == "errors"
+        values = sorted({r.kind for r in self.records}) if is_kind else sorted({r.caller for r in self.records})
+        selected = self.kinds if is_kind else self.callers
+        title = "Choose exception types" if is_kind else "Choose caller locations"
+        dialog = tk.Toplevel(self)
+        dialog.title(title)
+        dialog.transient(self)
+        dialog.resizable(True, True)
+        dialog.geometry("460x430")
+        ttk.Label(dialog, text="Select one or more values. Matching logs must satisfy every active filter.", wraplength=420).pack(anchor="w", padx=18, pady=(18, 8))
+        frame = ttk.Frame(dialog, padding=(18, 0, 18, 12))
+        frame.pack(fill="both", expand=True)
+        box = tk.Listbox(frame, selectmode="extended", exportselection=False, font=("Segoe UI", 10))
+        scroll = ttk.Scrollbar(frame, command=box.yview)
+        box.configure(yscrollcommand=scroll.set)
+        box.pack(side="left", fill="both", expand=True)
+        scroll.pack(side="right", fill="y")
+        for index, value in enumerate(values):
+            box.insert("end", value)
+            if value in selected:
+                box.selection_set(index)
+        controls = ttk.Frame(dialog, padding=(18, 0, 18, 18))
+        controls.pack(fill="x")
+        def save():
+            selected.clear()
+            selected.update(values[index] for index in box.curselection())
+            self._update_filter_buttons()
+            self.apply_filters()
+            dialog.destroy()
+        ttk.Button(controls, text="Clear selection", command=lambda: box.selection_clear(0, "end")).pack(side="left")
+        ttk.Button(controls, text="Cancel", command=dialog.destroy).pack(side="right", padx=(6, 0))
+        ttk.Button(controls, text="Apply", command=save).pack(side="right")
+        dialog.grab_set()
+        dialog.wait_window()
+
+    def has_active_filters(self):
+        return bool(self.search.get().strip() or self.kinds or self.callers or self.start_date.get().strip() or self.end_date.get().strip())
+
+    def delete_matching(self):
+        if not self.has_active_filters():
+            messagebox.showwarning("Choose filters first", "For safety, select at least one error type, location, date, or search term before deleting logs.")
+            return
+        try:
+            start = datetime.strptime(self.start_date.get(), "%Y-%m-%d").date() if self.start_date.get().strip() else None
+            end = datetime.strptime(self.end_date.get(), "%Y-%m-%d").date() if self.end_date.get().strip() else None
+            if start and end and start > end:
+                raise ValueError
+        except ValueError:
+            messagebox.showwarning("Invalid date filter", "Use dates YYYY-MM-DD with From no later than To before deleting logs.")
+            return
+        if not self.filtered:
+            messagebox.showinfo("No matching logs", "There are no matching logs to delete.")
+            return
+        count = len(self.filtered)
+        if not messagebox.askyesno("Delete matching logs", f"Delete {count} matching log file{'s' if count != 1 else ''}?\n\nThis cannot be undone.", icon="warning"):
+            return
+        deleted, failures = 0, []
+        root = self.root_folder.resolve()
+        for record in self.filtered:
+            try:
+                path = record.path.resolve()
+                if root not in path.parents or path.suffix.lower() not in (".log", ".logs"):
+                    raise OSError("Not an exception log inside the selected folder")
+                path.unlink()
+                deleted += 1
+            except OSError as error:
+                failures.append(f"{record.path.name}: {error}")
+        if failures:
+            messagebox.showwarning("Some logs were not deleted", f"Deleted {deleted} file(s).\n\n" + "\n".join(failures[:8]))
+        else:
+            messagebox.showinfo("Logs deleted", f"Deleted {deleted} matching log file{'s' if deleted != 1 else ''}.")
+        self.refresh()
 
     def choose_folder(self):
         if self.loading:
