@@ -191,10 +191,10 @@ public class PurchaseBill extends JFrame {
                     }
                 }
 
-                // Debit inventory and credit the supplier/customer for the full purchase bill.
+                // Debit purchases and credit the supplier/customer for the full purchase bill.
                 journalEntryStatement.setString(1, CONSTANTS.PURCHASE_ENUM);
                 journalEntryStatement.setDate(2, java.sql.Date.valueOf(UtilityMethods.getDate(dateComboBox.getSelectedItem()).toLocalDate()));
-                journalEntryStatement.setString(3, "Inventory");
+                journalEntryStatement.setString(3, "Purchase");
                 journalEntryStatement.setInt(4, getBillid());
                 journalEntryStatement.setNull(5, Types.INTEGER);
                 journalEntryStatement.setBigDecimal(6, BigDecimal.ZERO);

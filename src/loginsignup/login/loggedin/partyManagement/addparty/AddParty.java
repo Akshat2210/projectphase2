@@ -152,9 +152,6 @@ public class AddParty extends JFrame {
     }
 
     private boolean isReservedAccountName(String name) {
-        if (name.equalsIgnoreCase("Inventory") || name.equalsIgnoreCase("Opening Balance Equity")) {
-            return true;
-        }
         return CONSTANTS.BUILT_IN_LEDGER_ACCOUNTS.stream()
                 .anyMatch(account -> account.equalsIgnoreCase(name));
     }

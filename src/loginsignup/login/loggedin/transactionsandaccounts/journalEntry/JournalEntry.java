@@ -65,12 +65,7 @@ public class JournalEntry extends JFrame {
 
     private void populateAccountComboBoxes() {
         Set<String> accounts = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-        accounts.add("Bank");
-        accounts.add("Cash");
-        accounts.add("Expense");
-        accounts.add("Income");
-        accounts.add("Purchase");
-        accounts.add("Sales");
+        accounts.addAll(CONSTANTS.BUILT_IN_LEDGER_ACCOUNTS);
 
         String customerQuery = "SELECT customer_name FROM customers " +
                 "WHERE customer_name IS NOT NULL AND TRIM(customer_name) <> ''";
@@ -98,15 +93,20 @@ public class JournalEntry extends JFrame {
         }
     }
 
+    private String selectedAccount(JComboBox<String> comboBox) {
+        Object account = comboBox.isEditable() ? comboBox.getEditor().getItem() : comboBox.getSelectedItem();
+        return account == null ? "" : account.toString().trim();
+    }
+
     private void submitDirectJournal() {
         if (submissionBlocked) return;
-        String creditAccount = (String) comboBox2.getSelectedItem();
-        String debitAccount = (String) comboBox3.getSelectedItem();
+        String creditAccount = selectedAccount(comboBox2);
+        String debitAccount = selectedAccount(comboBox3);
         String amountText = textField1.getText().trim();
         String remark = textField2.getText().trim();
 
-        if (creditAccount == null || creditAccount.equals("Select Account") ||
-                debitAccount == null || debitAccount.equals("Select Account")) {
+        if (creditAccount.isBlank() || creditAccount.equalsIgnoreCase("Select Account") ||
+                debitAccount.isBlank() || debitAccount.equalsIgnoreCase("Select Account")) {
             JOptionPane.showMessageDialog(this, "Select both debit and credit accounts.");
             return;
         }
