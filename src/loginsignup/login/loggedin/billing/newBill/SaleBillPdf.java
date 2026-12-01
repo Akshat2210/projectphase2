@@ -154,45 +154,102 @@ public final class SaleBillPdf {
         billTable.setSpacingBefore(10);
         billTable.setSplitRows(true);
         billTable.setSplitLate(false);
-        boolean transactionsPrinted = false;
-        for (int row = 0; row < model.getRowCount(); row++) {
-            if (columnCount > 1 && itemSerial(model.getValueAt(row, 0)) == null) {
-                if (!transactionsPrinted) {
-                    PdfPCell block = new PdfPCell(transactionBlock(model, normalFont, columnWidths));
-                    block.setColspan(columnCount);
-                    block.setPadding(0);
-                    block.setBorder(Rectangle.BOX);
-                    billTable.addCell(block);
-                    transactionsPrinted = true;
-                }
-                continue;
-            }
-            for (int column = 0; column < columnCount; column++) {
-                Object value = model.getValueAt(row, column);
-                PdfPCell cell = new PdfPCell(new Phrase(printedCellValue(model, row, column), normalFont));
-                cell.setPadding(5f);
-                cell.setMinimumHeight(20f);
-                cell.setLeading(0, 1.25f);
-                cell.setUseAscender(true);
-                cell.setUseDescender(true);
-                billTable.addCell(cell);
-            }
-        }
-        if (officeCopy && columnCount > 1) {
-            // Retain the customer's layout text so row heights AND page splits stay identical.
-            for (int row = 0; row < model.getRowCount(); row++) {
-                Integer serial = itemSerial(model.getValueAt(row, 0));
-                if (serial == null) continue;
-                ItemCosts costs = details.items.get(serial);
-                if (costs == null) throw new IOException("Saved cost details not found for item " + serial + ".");
-                Object value = model.getValueAt(row, 1);
-                String name = value == null ? "" : value.toString();
-                billTable.getRow(row).getCells()[1].setCellEvent((cell, area, canvases) -> {
-                    drawOfficeItem(name, costs, normalFont, detailFont, area, canvases);
-                });
-            }
-        }
+        addItemSection(billTable, model, details, normalFont, detailFont, officeCopy,
+                ItemSection.RAW_REMAINING, "कच्चे का बाकी");
+        addItemSection(billTable, model, details, normalFont, detailFont, officeCopy,
+                ItemSection.RAW_SETTLED, "कच्चे का जमा");
+        addItemSection(billTable, model, details, normalFont, detailFont, officeCopy,
+                ItemSection.REPAIRING, "रीपेयरिंग");
+        addTransactionBlock(billTable, model, details, normalFont, columnWidths);
         document.add(billTable);
+    }
+
+    private static void addItemSection(PdfPTable billTable, DefaultTableModel model, PrintDetails details,
+                                       Font normalFont, Font detailFont, boolean officeCopy,
+                                       ItemSection section, String heading) throws IOException {
+        boolean hasRows = false;
+        for (int row = 0; row < model.getRowCount(); row++) {
+            if (isInItemSection(model, details, row, section)) {
+                hasRows = true;
+                break;
+            }
+        }
+        if (!hasRows) return;
+
+        PdfPCell headingCell = new PdfPCell(new Phrase(heading, normalFont));
+        headingCell.setColspan(model.getColumnCount());
+        headingCell.setPadding(5f);
+        headingCell.setMinimumHeight(20f);
+        headingCell.setHorizontalAlignment(Element.ALIGN_LEFT);
+        billTable.addCell(headingCell);
+
+        for (int row = 0; row < model.getRowCount(); row++) {
+            if (isInItemSection(model, details, row, section)) {
+                addItemRow(billTable, model, details, normalFont, detailFont, officeCopy, row);
+            }
+        }
+    }
+
+    private static boolean isInItemSection(DefaultTableModel model, PrintDetails details, int row,
+                                           ItemSection section) throws IOException {
+        Integer serial = itemSerial(model.getValueAt(row, 0));
+        if (serial == null) return false;
+        ItemCosts costs = details.items.get(serial);
+        if (costs == null) throw new IOException("Saved cost details not found for item " + serial + ".");
+
+        BigDecimal rawCost = details.rawCosts.get(serial);
+        BigDecimal labourCost = details.labourCosts.get(serial);
+        boolean zeroRawPrice = rawCost == null || rawCost.signum() == 0;
+        if (section == ItemSection.RAW_REMAINING) return !zeroRawPrice;
+
+        boolean zeroLabour = labourCost == null || labourCost.signum() == 0;
+        if (section == ItemSection.RAW_SETTLED) return zeroRawPrice && !zeroLabour;
+        return zeroRawPrice && zeroLabour;
+    }
+
+    private enum ItemSection {
+        RAW_REMAINING,
+        RAW_SETTLED,
+        REPAIRING
+    }
+
+    private static void addItemRow(PdfPTable billTable, DefaultTableModel model, PrintDetails details,
+                                   Font normalFont, Font detailFont, boolean officeCopy, int row) throws IOException {
+        Integer serial = itemSerial(model.getValueAt(row, 0));
+        if (serial == null) return;
+        ItemCosts costs = officeCopy ? details.items.get(serial) : null;
+        if (officeCopy && costs == null) {
+            throw new IOException("Saved cost details not found for item " + serial + ".");
+        }
+        for (int column = 0; column < model.getColumnCount(); column++) {
+            Object value = model.getValueAt(row, column);
+            PdfPCell cell = new PdfPCell(new Phrase(printedCellValue(model, row, column), normalFont));
+            cell.setPadding(5f);
+            cell.setMinimumHeight(20f);
+            cell.setLeading(0, 1.25f);
+            cell.setUseAscender(true);
+            cell.setUseDescender(true);
+            if (officeCopy && column == 1) {
+                String name = value == null ? "" : value.toString();
+                cell.setCellEvent((areaCell, area, canvases) ->
+                        drawOfficeItem(name, costs, normalFont, detailFont, area, canvases));
+            }
+            billTable.addCell(cell);
+        }
+    }
+
+    private static void addTransactionBlock(PdfPTable billTable, DefaultTableModel model, PrintDetails details,
+                                            Font normalFont,
+                                            float[] columnWidths) {
+        for (int row = 0; row < model.getRowCount(); row++) {
+            if (itemSerial(model.getValueAt(row, 0)) != null) continue;
+            PdfPCell block = new PdfPCell(transactionBlock(model, details, normalFont, columnWidths));
+            block.setColspan(model.getColumnCount());
+            block.setPadding(0);
+            block.setBorder(Rectangle.BOX);
+            billTable.addCell(block);
+            return;
+        }
     }
 
     private static String summaryLabel(DefaultTableModel model, int row) {
@@ -209,7 +266,7 @@ public final class SaleBillPdf {
                 || label.startsWith("Direct journal/") || label.matches("\\d+/\\d{2}-\\d{2}-\\d{2}.*");
     }
 
-    private static PdfPTable transactionBlock(DefaultTableModel model, Font font, float[] billWidths) {
+    private static PdfPTable transactionBlock(DefaultTableModel model, PrintDetails details, Font font, float[] billWidths) {
         PdfPTable entries = new PdfPTable(new float[]{75, 25});
         entries.setWidthPercentage(100);
         BigDecimal total = BigDecimal.ZERO;
@@ -249,8 +306,18 @@ public final class SaleBillPdf {
                 } else if (entryCount > 1) {
                     addSummaryTotal(totals, "Total received:", total.setScale(2).toPlainString(), font);
                 }
+            } else if (label.equalsIgnoreCase("Grand Total")) {
+                addSummaryTotal(totals, "कुल:", valueAtLastColumn(model, row), font);
+            } else if (label.equalsIgnoreCase("prev:")) {
+                addBalanceSummary(totals, previousBalanceLabel(details, valueAtLastColumn(model, row)),
+                        valueAtLastColumn(model, row), font);
+            } else if (label.equalsIgnoreCase("baki")) {
+                addBalanceSummary(totals, balanceLabel("कुल हिसाब", valueAtLastColumn(model, row)),
+                        valueAtLastColumn(model, row), font);
+            } else if (label.equalsIgnoreCase("total")) {
+                // The final "baki" row is the post-payment balance shown on the bill.
             } else if (!isTransactionSummary(label)) {
-                Object value = model.getValueAt(row, model.getColumnCount() - 1);
+                Object value = valueAtLastColumn(model, row);
                 if (!label.isBlank() || (value != null && !value.toString().isBlank())) {
                     addSummaryTotal(totals, label, value, font);
                 }
@@ -269,6 +336,29 @@ public final class SaleBillPdf {
         block.addCell(right);
         return block;
     }
+
+    private static Object valueAtLastColumn(DefaultTableModel model, int row) {
+        return model.getValueAt(row, model.getColumnCount() - 1);
+    }
+
+    private static String previousBalanceLabel(PrintDetails details, Object value) {
+        String prefix = details.previousBillReference == null ? "पिछला हिसाब" : details.previousBillReference + " का";
+        return balanceLabel(prefix, value);
+    }
+
+    private static String balanceLabel(String prefix, Object value) {
+        return prefix + (balanceAmount(value).signum() < 0 ? " जमा:" : " बाकी:");
+    }
+
+    private static void addBalanceSummary(PdfPTable totals, String label, Object value, Font font) {
+        addSummaryTotal(totals, label, balanceAmount(value).abs().toPlainString(), font);
+    }
+
+    private static BigDecimal balanceAmount(Object value) {
+        if (value == null || value.toString().isBlank()) return BigDecimal.ZERO;
+        return new BigDecimal(value.toString().trim());
+    }
+
     private static void addSummaryTotal(PdfPTable totals, String label, Object amount, Font font) {
         PdfPCell text = summaryCell(label, font);
         text.setBorder(Rectangle.NO_BORDER);
@@ -422,11 +512,21 @@ public final class SaleBillPdf {
     private static PrintDetails fetchPrintDetails(int billId) throws SQLException {
         String sql = "SELECT " + DBStructure.BILLS_BILL_NUMBER + " FROM " + DBStructure.BILLS_TABLE
                 + " WHERE " + DBStructure.BILLS_BILL_ID + " = ?";
+        String previousBillSql = "SELECT DATE_FORMAT(previous_bill." + DBStructure.BILLS_DATE + ", '%d-%m-%y') AS previous_date, "
+                + "previous_bill." + DBStructure.BILLS_BILL_NUMBER + " AS previous_number FROM " + DBStructure.BILLS_TABLE
+                + " previous_bill JOIN " + DBStructure.BILLS_TABLE + " current_bill ON current_bill."
+                + DBStructure.BILLS_BILL_ID + " = ? WHERE previous_bill." + DBStructure.BILLS_CUSTOMER_NAME
+                + " = current_bill." + DBStructure.BILLS_CUSTOMER_NAME + " AND (DATE(previous_bill."
+                + DBStructure.BILLS_DATE + ") < DATE(current_bill." + DBStructure.BILLS_DATE + ") OR (DATE(previous_bill."
+                + DBStructure.BILLS_DATE + ") = DATE(current_bill." + DBStructure.BILLS_DATE + ") AND previous_bill."
+                + DBStructure.BILLS_BILL_ID + " < current_bill." + DBStructure.BILLS_BILL_ID + ")) ORDER BY previous_bill."
+                + DBStructure.BILLS_DATE + " DESC, previous_bill." + DBStructure.BILLS_BILL_ID + " DESC LIMIT 1";
         String itemSql = "SELECT SNo, LabourCost, RawCost, DullChillaiCost, MeenaColorMeenaCost, "
                 + "RhodiumCost, NagSettingCost, OtherBaseCosts, OtherBaseCostNotes FROM billdetails WHERE BillID = ?";
         PrintDetails details = new PrintDetails();
         try (Connection connection = MyClass.createConnection();
              PreparedStatement statement = connection.prepareStatement(sql);
+             PreparedStatement previousBillStatement = connection.prepareStatement(previousBillSql);
              PreparedStatement itemStatement = connection.prepareStatement(itemSql)) {
             statement.setInt(1, billId);
             try (ResultSet result = statement.executeQuery()) {
@@ -438,12 +538,21 @@ public final class SaleBillPdf {
                     throw new SQLException("No bill number found for BillID: " + billId);
                 }
             }
+            previousBillStatement.setInt(1, billId);
+            try (ResultSet result = previousBillStatement.executeQuery()) {
+                if (result.next()) {
+                    details.previousBillReference = result.getString("previous_date") + "/"
+                            + result.getInt("previous_number");
+                }
+            }
             itemStatement.setInt(1, billId);
             try (ResultSet result = itemStatement.executeQuery()) {
                 String[] columns = {"LabourCost", "RawCost", "DullChillaiCost", "MeenaColorMeenaCost",
                         "RhodiumCost", "NagSettingCost", "OtherBaseCosts"};
                 String[] labels = {"L", "R", "DC", "M/CM", "Rh", "Nag", "O"};
                 while (result.next()) {
+                    BigDecimal labourCost = result.getBigDecimal("LabourCost");
+                    BigDecimal rawCost = result.getBigDecimal("RawCost");
                     StringJoiner breakdown = new StringJoiner("+");
                     for (int i = 0; i < columns.length; i++) {
                         BigDecimal cost = result.getBigDecimal(columns[i]);
@@ -456,6 +565,8 @@ public final class SaleBillPdf {
                     if (details.items.put(serial, new ItemCosts(breakdown.toString(), notes == null ? "" : notes)) != null) {
                         throw new SQLException("Duplicate saved serial number " + serial + " in bill " + billId + ".");
                     }
+                    details.rawCosts.put(serial, rawCost);
+                    details.labourCosts.put(serial, labourCost);
                 }
             }
         }
@@ -464,7 +575,10 @@ public final class SaleBillPdf {
 
     private static final class PrintDetails {
         int billNumber;
+        String previousBillReference;
         final Map<Integer, ItemCosts> items = new HashMap<>();
+        final Map<Integer, BigDecimal> rawCosts = new HashMap<>();
+        final Map<Integer, BigDecimal> labourCosts = new HashMap<>();
     }
 
     private record ItemCosts(String breakdown, String notes) { }
