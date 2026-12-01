@@ -105,12 +105,13 @@ public final class SaleBillPdf {
         copyLabel.setSpacingAfter(8);
         document.add(copyLabel);
 
-        PdfPTable billInfo = new PdfPTable(new float[]{1.0f, 1.5f, 2.0f});
+        PdfPTable billInfo = new PdfPTable(new float[]{1.0f, 1.6f, 2.4f, 1.4f});
         billInfo.setWidthPercentage(100);
         billInfo.getDefaultCell().setBorder(Rectangle.NO_BORDER);
-        billInfo.addCell(new Phrase(String.valueOf(details.billNumber), normalFont));
-        billInfo.addCell(new Phrase(new java.text.SimpleDateFormat("dd-MM-yyyy").format(date), normalFont));
-        billInfo.addCell(new Phrase(customerName == null ? "" : customerName, normalFont));
+        billInfo.addCell(billInfoCell(String.valueOf(details.billNumber), normalFont, Element.ALIGN_LEFT));
+        billInfo.addCell(billInfoCell(customerName == null ? "" : customerName, normalFont, Element.ALIGN_LEFT));
+        billInfo.addCell(billInfoCell(printedNumber(details.goldRate), normalFont, Element.ALIGN_LEFT));
+        billInfo.addCell(billInfoCell(new java.text.SimpleDateFormat("dd-MM-yyyy").format(date), normalFont, Element.ALIGN_RIGHT));
         document.add(billInfo);
 
         PdfPTable divider = new PdfPTable(1);
@@ -160,8 +161,40 @@ public final class SaleBillPdf {
                 ItemSection.RAW_SETTLED, "कच्चे का जमा");
         addItemSection(billTable, model, details, normalFont, detailFont, officeCopy,
                 ItemSection.REPAIRING, "रीपेयरिंग");
+        addGoldWeightTotalRow(billTable, model, normalFont);
         addTransactionBlock(billTable, model, details, normalFont, columnWidths);
         document.add(billTable);
+    }
+
+    private static PdfPCell billInfoCell(String text, Font font, int alignment) {
+        PdfPCell cell = new PdfPCell(new Phrase(text, font));
+        cell.setBorder(Rectangle.NO_BORDER);
+        cell.setHorizontalAlignment(alignment);
+        return cell;
+    }
+
+    private static void addGoldWeightTotalRow(PdfPTable billTable, DefaultTableModel model, Font font) {
+        int goldWeightColumn = model.findColumn("Gold (g)");
+        if (goldWeightColumn < 0) return;
+
+        BigDecimal totalGoldWeight = BigDecimal.ZERO;
+        boolean hasItems = false;
+        for (int row = 0; row < model.getRowCount(); row++) {
+            if (itemSerial(model.getValueAt(row, 0)) == null) continue;
+            hasItems = true;
+            Object value = model.getValueAt(row, goldWeightColumn);
+            if (value == null || value.toString().isBlank()) continue;
+            totalGoldWeight = totalGoldWeight.add(new BigDecimal(value.toString().trim()));
+        }
+        if (!hasItems) return;
+
+        String totalText = totalGoldWeight.setScale(3, java.math.RoundingMode.HALF_UP).toPlainString();
+        for (int column = 0; column < model.getColumnCount(); column++) {
+            PdfPCell cell = new PdfPCell(new Phrase(column == goldWeightColumn ? totalText : "", font));
+            cell.setPadding(5f);
+            cell.setMinimumHeight(20f);
+            billTable.addCell(cell);
+        }
     }
 
     private static void addItemSection(PdfPTable billTable, DefaultTableModel model, PrintDetails details,
@@ -522,7 +555,7 @@ public final class SaleBillPdf {
                 + DBStructure.BILLS_BILL_ID + " < current_bill." + DBStructure.BILLS_BILL_ID + ")) ORDER BY previous_bill."
                 + DBStructure.BILLS_DATE + " DESC, previous_bill." + DBStructure.BILLS_BILL_ID + " DESC LIMIT 1";
         String itemSql = "SELECT SNo, LabourCost, RawCost, DullChillaiCost, MeenaColorMeenaCost, "
-                + "RhodiumCost, NagSettingCost, OtherBaseCosts, OtherBaseCostNotes FROM billdetails WHERE BillID = ?";
+                + "RhodiumCost, NagSettingCost, OtherBaseCosts, OtherBaseCostNotes, GoldRate FROM billdetails WHERE BillID = ? ORDER BY SNo";
         PrintDetails details = new PrintDetails();
         try (Connection connection = MyClass.createConnection();
              PreparedStatement statement = connection.prepareStatement(sql);
@@ -553,6 +586,7 @@ public final class SaleBillPdf {
                 while (result.next()) {
                     BigDecimal labourCost = result.getBigDecimal("LabourCost");
                     BigDecimal rawCost = result.getBigDecimal("RawCost");
+                    if (details.goldRate == null) details.goldRate = result.getBigDecimal("GoldRate");
                     StringJoiner breakdown = new StringJoiner("+");
                     for (int i = 0; i < columns.length; i++) {
                         BigDecimal cost = result.getBigDecimal(columns[i]);
@@ -575,6 +609,7 @@ public final class SaleBillPdf {
 
     private static final class PrintDetails {
         int billNumber;
+        BigDecimal goldRate;
         String previousBillReference;
         final Map<Integer, ItemCosts> items = new HashMap<>();
         final Map<Integer, BigDecimal> rawCosts = new HashMap<>();
