@@ -1,6 +1,7 @@
 package loginsignup.login.loggedin.billing.viewbills;
 
 import loginsignup.login.loggedin.billing.newBill.SaleBillPdf;
+import loginsignup.login.loggedin.billing.newBill.ChalanPdf;
 import loginsignup.login.loggedin.billing.viewbills.editBill.EditDialog;
 import loginsignup.login.loggedin.processingmanagement.send.BrowserPdfPrint;
 import mainpack.MyClass;
@@ -47,6 +48,7 @@ public class ViewCustomerBill extends JFrame {
     private JLabel totalLabel;
     private JButton editButton;
     private JComboBox<String> billListComboBox;
+    private JButton printChalanButton;
     private boolean updatingBillList;
 
     public ViewCustomerBill() {
@@ -161,6 +163,42 @@ public class ViewCustomerBill extends JFrame {
         }.execute();
     }
 
+    private void printCurrentChalan() {
+        int selectedBillId = getBillID();
+        if (selectedBillId <= 0) {
+            JOptionPane.showMessageDialog(this, "Load a bill before printing its chalan.",
+                    "No bill selected", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+
+        printChalanButton.setEnabled(false);
+        new SwingWorker<Void, Void>() {
+            private java.nio.file.Path savedPdf;
+
+            @Override
+            protected Void doInBackground() throws Exception {
+                savedPdf = ChalanPdf.saveForBill(selectedBillId, MyClass.login.getDatabase(), java.nio.file.Paths.get("data"));
+                BrowserPdfPrint.openPrintDialog(savedPdf);
+                return null;
+            }
+
+            @Override
+            protected void done() {
+                printChalanButton.setEnabled(true);
+                try {
+                    get();
+                } catch (Exception printError) {
+                    utils.LogUtils.logError(printError);
+                    Throwable cause = printError.getCause() == null ? printError : printError.getCause();
+                    String message = savedPdf == null ? "The chalan PDF could not be created.\n" + cause.getMessage()
+                            : "The chalan PDF is saved.\n" + cause.getMessage() + "\nPDF: " + savedPdf;
+                    JOptionPane.showMessageDialog(ViewCustomerBill.this, message,
+                            "Open chalan for printing", JOptionPane.WARNING_MESSAGE);
+                }
+            }
+        }.execute();
+    }
+
     public void init() {
         setContentPane(panel);
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
@@ -170,6 +208,7 @@ public class ViewCustomerBill extends JFrame {
             MyClass.billingScreen.setVisible(true);
         });
         printButton.addActionListener(e -> printCurrentBillAsPdf());
+        printChalanButton.addActionListener(e -> printCurrentChalan());
 
         setListOfCustomer();// sets the list of customers in jcombobox
         setListOfBills();

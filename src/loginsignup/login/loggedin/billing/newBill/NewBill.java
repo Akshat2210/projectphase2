@@ -17,13 +17,11 @@ import javax.swing.text.AbstractDocument;
 import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
-import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.*;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.List;
 import java.util.*;
 
 import static mainpack.MyClass.*;
@@ -84,6 +82,7 @@ public class NewBill extends JFrame {
     private JComboBox<String> dateComboBox;
     private JLabel grandTotalLabel;
     private JButton resetButton1;
+    private JButton printChalanButton;
     private Connection transacTemp;
     private boolean selectionRecoveryFailed;
     private boolean saveOutcomeUnknown;
@@ -564,6 +563,7 @@ public class NewBill extends JFrame {
                 newBill.setVisible(true);
             }
         });
+        printChalanButton.addActionListener(e -> printCurrentChalan());
         dateComboBox.addActionListener(e -> setCurrentDate(UtilityMethods.parseDate(dateComboBox.getSelectedItem() == null ? "" : dateComboBox.getSelectedItem().toString())));
         resetButton1.addActionListener(new ActionListener() {
             @Override
@@ -1066,6 +1066,52 @@ public class NewBill extends JFrame {
             utils.LogUtils.logError(pdfError);
             JOptionPane.showMessageDialog(NewBill.this, "Bill is saved, but its PDF could not be created.\n" + pdfError.getMessage(), "Bill saved - PDF not saved", JOptionPane.WARNING_MESSAGE);
         }
+    }
+
+    /** Prints the current, unsaved bill table as a chalan without altering bill submission. */
+    private void printCurrentChalan() {
+        if (billTable.isEditing() && !billTable.getCellEditor().stopCellEditing()) {
+            JOptionPane.showMessageDialog(this, "Finish editing the item before printing the chalan.",
+                    "Finish editing", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        DefaultTableModel snapshot = new DefaultTableModel();
+        DefaultTableModel source = (DefaultTableModel) billTable.getModel();
+        snapshot.setColumnCount(source.getColumnCount());
+        snapshot.setColumnIdentifiers(billDetails);
+        for (int row = 0; row < source.getRowCount(); row++) {
+            Object[] values = new Object[source.getColumnCount()];
+            for (int column = 0; column < source.getColumnCount(); column++) {
+                values[column] = source.getValueAt(row, column);
+            }
+            snapshot.addRow(values);
+        }
+
+        printChalanButton.setEnabled(false);
+        new SwingWorker<Void, Void>() {
+            private java.nio.file.Path savedPdf;
+
+            @Override
+            protected Void doInBackground() throws Exception {
+                savedPdf = ChalanPdf.saveDraft(snapshot, MyClass.login.getDatabase(), java.nio.file.Paths.get("data"));
+                BrowserPdfPrint.openPrintDialog(savedPdf);
+                return null;
+            }
+
+            @Override
+            protected void done() {
+                printChalanButton.setEnabled(true);
+                try {
+                    get();
+                } catch (Exception printError) {
+                    utils.LogUtils.logError(printError);
+                    Throwable cause = printError.getCause() == null ? printError : printError.getCause();
+                    String message = savedPdf == null ? "The chalan PDF could not be created.\n" + cause.getMessage()
+                            : "The chalan PDF is saved.\n" + cause.getMessage() + "\nPDF: " + savedPdf;
+                    JOptionPane.showMessageDialog(NewBill.this, message, "Open chalan for printing", JOptionPane.WARNING_MESSAGE);
+                }
+            }
+        }.execute();
     }
 //    private void insertRandomValues(int rows) {
 //        Random rand = new Random();
