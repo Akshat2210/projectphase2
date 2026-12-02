@@ -19,6 +19,7 @@ import java.awt.Color;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -43,7 +44,8 @@ public final class ChalanPdf {
             String itemName = textValue(model.getValueAt(row, NewBill.ITEM_NAME_INDEX));
             if (serial == null || itemName.isEmpty()) continue;
             items.add(new ChalanItem(serial, itemName,
-                    decimalValue(model.getValueAt(row, NewBill.PLUSGOLD)),
+                    perItemBaseCost(decimalValue(model.getValueAt(row, NewBill.PLUSGOLD)),
+                            integerValue(model.getValueAt(row, NewBill.QUANTITY_INDEX))),
                     decimalValue(model.getValueAt(row, NewBill.GOLD_WEIGHT_INDEX)),
                     decimalValue(model.getValueAt(row, NewBill.RAW_INDEX)),
                     decimalValue(model.getValueAt(row, NewBill.LABOUR_INDEX))));
@@ -59,7 +61,7 @@ public final class ChalanPdf {
                 + DBStructure.BILLDETAILS_TOTAL_BASE_COSTING + ", "
                 + DBStructure.BILLDETAILS_GOLD_PLATING_WEIGHT + ", "
                 + DBStructure.BILLDETAILS_RAW_COST + ", "
-                + DBStructure.BILLDETAILS_LABOUR_COST
+                + DBStructure.BILLDETAILS_LABOUR_COST + ", " + DBStructure.BILLDETAILS_QUANTITY
                 + " FROM " + DBStructure.BILLDETAILS_TABLE
                 + " WHERE " + DBStructure.BILLDETAILS_BILL_ID + " = ? ORDER BY " + DBStructure.BILLDETAILS_SNO;
         try (Connection connection = MyClass.createConnection(); PreparedStatement statement = connection.prepareStatement(query)) {
@@ -68,7 +70,8 @@ public final class ChalanPdf {
                 while (rows.next()) {
                     items.add(new ChalanItem(rows.getInt(DBStructure.BILLDETAILS_SNO),
                             textValue(rows.getString(DBStructure.BILLDETAILS_ITEM_NAME)),
-                            zeroIfNull(rows.getBigDecimal(DBStructure.BILLDETAILS_TOTAL_BASE_COSTING)),
+                            perItemBaseCost(zeroIfNull(rows.getBigDecimal(DBStructure.BILLDETAILS_TOTAL_BASE_COSTING)),
+                                    rows.getInt(DBStructure.BILLDETAILS_QUANTITY)),
                             zeroIfNull(rows.getBigDecimal(DBStructure.BILLDETAILS_GOLD_PLATING_WEIGHT)),
                             zeroIfNull(rows.getBigDecimal(DBStructure.BILLDETAILS_RAW_COST)),
                             zeroIfNull(rows.getBigDecimal(DBStructure.BILLDETAILS_LABOUR_COST))));
@@ -174,6 +177,14 @@ public final class ChalanPdf {
 
     private static String billAmount(BigDecimal value) {
         return printedNumber(value).replace('.', '=');
+    }
+
+    /** The stored +G is for the entire row; chalans show the base cost of one piece. */
+    private static BigDecimal perItemBaseCost(BigDecimal rowBaseCost, Integer quantity) {
+        if (quantity == null || quantity <= 0) {
+            throw new IllegalArgumentException("Enter a whole quantity greater than zero before printing a chalan.");
+        }
+        return rowBaseCost.divide(BigDecimal.valueOf(quantity), 2, RoundingMode.HALF_UP);
     }
 
     private static String printedNumber(BigDecimal value) {
