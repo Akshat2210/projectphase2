@@ -87,6 +87,11 @@ public class NewBill extends JFrame {
     private boolean selectionRecoveryFailed;
     private boolean saveOutcomeUnknown;
     private boolean saveCommitted;
+    private Integer chalanNumber;
+    private String chalanDatabase;
+    private LocalSaleChalan.Lease chalanLease;
+    private boolean loadingChalan;
+    private boolean chalanLoaded;
     public boolean notThroughOrderSlip = true;
 
     public JTable getBillTable() {
@@ -95,6 +100,14 @@ public class NewBill extends JFrame {
 
     public NewBill() {
     }
+
+    public NewBill(int chalanNumber) {
+        this();
+        if (chalanNumber <= 0) throw new IllegalArgumentException("Invalid chalan number.");
+        this.chalanNumber = chalanNumber;
+    }
+
+    public boolean isChalanLoaded() { return chalanLoaded; }
 
     public String getCustomerName() {
         return customerName;
@@ -139,11 +152,23 @@ public class NewBill extends JFrame {
         PreparedStatement linkTransactionsStatement = null;
         PreparedStatement journalEntryStatement = null;
         PreparedStatement linkDirectJournalEntriesStatement = null;
+        SaleChalanSubmission.RegistryChalan submittedChalan = null;
         String customerName = utils.TextNormalization.trimToEmpty(customerComboBox.getSelectedItem() == null ? "" : customerComboBox.getSelectedItem().toString());
 
         if (customerComboBox.getSelectedIndex() == 0) {
             JOptionPane.showMessageDialog(NewBill.this, "select customer please");
             return false;
+        }
+        if (chalanNumber != null) {
+            try {
+                LocalSaleChalan.updatePending(chalanDatabase, chalanNumber, java.nio.file.Path.of("drafts"),
+                        captureChalanSnapshot(model));
+            } catch (Exception localError) {
+                utils.LogUtils.logError(localError);
+                JOptionPane.showMessageDialog(this, "The edited chalan could not be saved locally. Submission was stopped.\n"
+                        + localError.getMessage(), "Chalan not saved", JOptionPane.ERROR_MESSAGE);
+                return false;
+            }
         }
         String updateCustomerTableQuery = "update " + DBStructure.CUSTOMERS_TABLE + " set " + DBStructure.CUSTOMERS_BALANCE + "=" + DBStructure.CUSTOMERS_BALANCE + "+? where " + DBStructure.CUSTOMERS_CUSTOMER_NAME + "=?";
         String updateBillsTableQuery = "update " + DBStructure.BILLS_TABLE + " set " + DBStructure.BILLS_DATE + "=?," + DBStructure.BILLS_CUSTOMER_NAME + "=?, " + DBStructure.BILLS_BILL_NUMBER + "=? where " + DBStructure.BILLS_BILL_ID + "=?";
@@ -157,6 +182,11 @@ public class NewBill extends JFrame {
                 JOptionPane.showMessageDialog(NewBill.this, e.getMessage());
                 e.printStackTrace();
                 return false;
+            }
+            if (chalanNumber != null) {
+                LocalSaleChalan.Draft draft = LocalSaleChalan.prepareForRegistry(chalanDatabase, chalanNumber,
+                        java.nio.file.Path.of("drafts"));
+                submittedChalan = SaleChalanSubmission.ensurePendingRegistry(conn, draft);
             }
             try (PreparedStatement billsTableStatement = conn.prepareStatement(updateBillsTableQuery)) {
                 billsTableStatement.setTimestamp(1, Timestamp.valueOf(getDateTime()));
@@ -307,10 +337,24 @@ public class NewBill extends JFrame {
             linkTransactionsStatement.setDate(3, java.sql.Date.valueOf(getDateTime().toLocalDate()));
             linkTransactionsStatement.executeUpdate();
 
+            if (submittedChalan != null) SaleChalanSubmission.markSubmitted(conn, submittedChalan, billNumber);
             commitStarted = true;
             conn.commit(); // A missing reply does not prove that MySQL rejected this commit.
             saveCommitted = true;
             submitButton.setEnabled(false);
+            if (chalanNumber != null) {
+                // The commit is already confirmed. A local-file error must never turn this into a failed save.
+                try {
+                    LocalSaleChalan.markSubmitted(chalanDatabase, chalanNumber, java.nio.file.Path.of("drafts"),
+                            submittedChalan.chalanId(), getCurBillID(), billNumber,
+                            captureChalanSnapshot((DefaultTableModel) billTable.getModel()));
+                } catch (Exception localError) {
+                    utils.LogUtils.logError(localError);
+                    JOptionPane.showMessageDialog(this, "Bill " + billNumber + " is saved and linked to chalan "
+                            + chalanNumber + ", but its local JSON could not be updated.\nDo not submit it again.\n"
+                            + localError.getMessage(), "Bill saved - local update failed", JOptionPane.WARNING_MESSAGE);
+                }
+            }
         } catch (Exception ex) {
             utils.LogUtils.logError(ex);
             if (commitStarted) {
@@ -346,6 +390,10 @@ public class NewBill extends JFrame {
 
     private void blockUnknownSaveOutcome(Connection connection, int billNumber, Exception failure) {
         saveOutcomeUnknown = true;
+        if (chalanNumber != null) {
+            try { LocalSaleChalan.markUncertain(chalanDatabase, chalanNumber, java.nio.file.Path.of("drafts"), failure.getMessage()); }
+            catch (Exception localError) { utils.LogUtils.logError(localError); failure.addSuppressed(localError); }
+        }
         blockAfterSelectionRecoveryFailure();
         resetButton1.setEnabled(false);
         goldRateTextField.setEnabled(false);
@@ -467,6 +515,9 @@ public class NewBill extends JFrame {
     Vector<String> billDetails = new Vector<>();
 
     public void init() {
+        addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override public void windowClosed(java.awt.event.WindowEvent event) { releaseChalanLease(); }
+        });
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setTitle("CREATE SELL BILL");
         setContentPane(panel);
@@ -491,6 +542,7 @@ public class NewBill extends JFrame {
             }
 
             private void textChanged() {
+                if (loadingChalan) return;
                 BigDecimal goldrate = BigDecimal.ZERO;
                 try {
                     goldrate = goldRateTextField.getText().trim().isEmpty() ? BigDecimal.ZERO : new BigDecimal(goldRateTextField.getText().trim());
@@ -564,7 +616,9 @@ public class NewBill extends JFrame {
             }
         });
         printChalanButton.addActionListener(e -> printCurrentChalan());
-        dateComboBox.addActionListener(e -> setCurrentDate(UtilityMethods.parseDate(dateComboBox.getSelectedItem() == null ? "" : dateComboBox.getSelectedItem().toString())));
+        dateComboBox.addActionListener(e -> {
+            if (!loadingChalan) setCurrentDate(UtilityMethods.parseDate(dateComboBox.getSelectedItem() == null ? "" : dateComboBox.getSelectedItem().toString()));
+        });
         resetButton1.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
@@ -692,6 +746,8 @@ public class NewBill extends JFrame {
         tableModel = new DefaultTableModel(billDetails, 1) {
             @Override
             public boolean isCellEditable(int row, int column) {
+                if (chalanLoaded) for (Integer[] cell : listOfNonEditableCells)
+                    if (cell[0] == row && cell[1] == column) return false;
                 if (column == SNO_INDEX) return false;
                 if (column == ORDER_SLIP_QUANTITY_INDEX) return false;
                 if (column == TOTAL_COST_INDEX) return false;
@@ -913,10 +969,111 @@ public class NewBill extends JFrame {
         });
         customerSelectionDelay.setRepeats(false);
         customerComboBox.addActionListener(e -> {
+            if (loadingChalan) return;
             setStateWhileTimerRunning(false);
             customerSelectionDelay.restart();
         });
 
+        if (chalanNumber != null) {
+            try { loadChalan(); }
+            catch (Exception error) {
+                closeFailedChalanLoad();
+                throw new IllegalStateException("Could not load chalan " + chalanNumber + ": " + error.getMessage(), error);
+            }
+        }
+
+    }
+
+    private void loadChalan() throws Exception {
+        chalanDatabase = MyClass.login.getDatabase();
+        chalanLease = LocalSaleChalan.acquire(chalanDatabase, chalanNumber, java.nio.file.Path.of("drafts"));
+        LocalSaleChalan.Draft draft = LocalSaleChalan.read(chalanDatabase, chalanNumber, java.nio.file.Path.of("drafts"));
+        LocalSaleChalan.Draft registryDraft = LocalSaleChalan.prepareForRegistry(chalanDatabase, chalanNumber, java.nio.file.Path.of("drafts"));
+        SaleChalanSubmission.RegistryChalan registry = SaleChalanSubmission.findRegistry(transacTemp, registryDraft);
+        if (registry != null && (registry.billNumber() != null || !"PENDING_BILL".equals(registry.status())))
+            throw new IllegalStateException("This chalan is " + registry.status() + " and cannot be submitted again.");
+        if (!"PENDING_SUBMISSION".equals(draft.status())) throw new IllegalStateException("This chalan is " + draft.status() + "; check it before reopening.");
+        Map<String, Object> saved = draft.snapshot();
+        String customer = Objects.toString(saved.get("selectedCustomer"), "").trim();
+        if (customer.isBlank() || customer.equals("Select Customer")) throw new IllegalStateException("Select a valid customer before saving the original chalan.");
+        boolean customerExists = false;
+        for (int index = 1; index < customerComboBox.getItemCount(); index++)
+            if (customer.equals(customerComboBox.getItemAt(index))) customerExists = true;
+        if (!customerExists) throw new IllegalStateException("The saved customer no longer exists: " + customer);
+        DefaultTableModel restored = LocalSaleChalan.tableModel(draft);
+        Map<Integer, Integer> associations = SaleChalanSubmission.associations(draft, restored);
+        SaleChalanSubmission.reserveOrderSlipItems(transacTemp, restored, associations, customer);
+        loadingChalan = true;
+        TableModelListener[] listeners = UtilityMethods.removeModelListener(tableModel);
+        try {
+            selectExisting(customerComboBox, customer);
+            customerName = customer;
+            String type = Objects.toString(saved.get("selectedOrderType"), "");
+            if (!type.isEmpty() && !selectExisting(slipTypeComboBox, type)) throw new IllegalStateException("The saved order type no longer exists: " + type);
+            dateTime = LocalDateTime.parse(Objects.toString(saved.get("billDateTime"), ""));
+            String dateText = dateTime.toLocalDate().format(java.time.format.DateTimeFormatter.ofPattern("dd-MM-yy"));
+            if (!selectExisting(dateComboBox, dateText)) { dateComboBox.addItem(dateText); dateComboBox.setSelectedItem(dateText); }
+            goldrate = new BigDecimal(Objects.toString(saved.get("goldRate"), "0")).setScale(2, RoundingMode.HALF_UP);
+            goldRateTextField.setText(Objects.toString(saved.get("goldRateInputText"), goldrate.toPlainString()));
+            tableModel.setRowCount(0);
+            for (int row = 0; row < restored.getRowCount(); row++) {
+                Object[] values = new Object[restored.getColumnCount()];
+                for (int column = 0; column < values.length; column++) values[column] = restored.getValueAt(row, column);
+                tableModel.addRow(values);
+            }
+            snoToItemIdMap.clear();
+            snoToItemIdMap.putAll(associations);
+            sno = restored.getRowCount() - 1;
+            itemID = saved.get("itemIdState") == null ? 0 : LocalSaleChalan.integer(saved.get("itemIdState"));
+            updateThroughSlip = false; // A transient insertion flag must not attach the next edited row to an old item.
+            notThroughOrderSlip = !Boolean.FALSE.equals(saved.get("notThroughOrderSlip"));
+            listOfNonEditableCells.clear();
+            for (Object value : LocalSaleChalan.array(saved.get("nonEditableCells"))) {
+                java.util.List<?> cell = LocalSaleChalan.array(value);
+                if (cell.size() != 2) throw new IllegalStateException("Invalid saved cell restriction.");
+                int row = LocalSaleChalan.integer(cell.get(0)), column = LocalSaleChalan.integer(cell.get(1));
+                if (row < 0 || row >= tableModel.getRowCount() || column < 0 || column >= tableModel.getColumnCount())
+                    throw new IllegalStateException("Invalid saved cell restriction.");
+                listOfNonEditableCells.add(new Integer[]{row, column});
+            }
+            customerComboBox.setEnabled(tableModel.getRowCount() <= 1);
+            updateGrandTotalLabel();
+            setTitle("CREATE SELL BILL - Chalan " + chalanNumber);
+            chalanLoaded = true;
+        } finally {
+            UtilityMethods.addModelListeners(listeners, tableModel);
+            loadingChalan = false;
+            tableModel.fireTableDataChanged();
+        }
+    }
+
+    private static boolean selectExisting(JComboBox<String> comboBox, String value) {
+        for (int index = 0; index < comboBox.getItemCount(); index++) {
+            if (value.equals(comboBox.getItemAt(index))) { comboBox.setSelectedIndex(index); return true; }
+        }
+        return false;
+    }
+
+    public void closeFailedChalanLoad() {
+        try {
+            if (transacTemp != null && !transacTemp.isClosed()) transacTemp.rollback();
+        } catch (SQLException error) {
+            utils.LogUtils.logError(error);
+            try { if (transacTemp != null) transacTemp.abort(Runnable::run); }
+            catch (SQLException | RuntimeException abortError) { utils.LogUtils.logError(abortError); }
+        }
+        finally {
+            try { if (transacTemp != null) transacTemp.close(); }
+            catch (SQLException error) { utils.LogUtils.logError(error); }
+            releaseChalanLease();
+        }
+    }
+
+    private void releaseChalanLease() {
+        if (chalanLease == null) return;
+        try { chalanLease.close(); }
+        catch (java.io.IOException error) { utils.LogUtils.logError(error); }
+        finally { chalanLease = null; }
     }
 
     private boolean allQuantityValid() {
@@ -1068,8 +1225,13 @@ public class NewBill extends JFrame {
         }
     }
 
-    /** Prints the current, unsaved bill table as a chalan without altering bill submission. */
+    /** Saves a local chalan, opens its PDF, then attempts a non-blocking registry upload. */
     private void printCurrentChalan() {
+        if (saveCommitted || saveOutcomeUnknown || selectionRecoveryFailed) {
+            JOptionPane.showMessageDialog(this, "This bill is saved or requires database verification. It cannot be saved as a pending chalan.",
+                    "Check bill status", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
         if (billTable.isEditing() && !billTable.getCellEditor().stopCellEditing()) {
             JOptionPane.showMessageDialog(this, "Finish editing the item before printing the chalan.",
                     "Finish editing", JOptionPane.WARNING_MESSAGE);
@@ -1087,14 +1249,42 @@ public class NewBill extends JFrame {
             snapshot.addRow(values);
         }
 
+        boolean hasItem = false;
+        for (int row = 0; row < snapshot.getRowCount(); row++) {
+            if (!getStringValue(snapshot, row, SNO_INDEX, "").isBlank()
+                    && !getStringValue(snapshot, row, ITEM_NAME_INDEX, "").isBlank()) hasItem = true;
+        }
+        if (!hasItem) {
+            JOptionPane.showMessageDialog(this, "Add at least one item before printing a chalan.");
+            return;
+        }
+        // Capture Swing state on the event thread; saving and printing use only this snapshot.
+        String database = MyClass.login.getDatabase();
+        Map<String, Object> chalanData = captureChalanSnapshot(snapshot);
         printChalanButton.setEnabled(false);
         new SwingWorker<Void, Void>() {
             private java.nio.file.Path savedPdf;
+            private LocalSaleChalan.SavedChalan savedChalan;
+            private Exception registryError;
+            private SaleChalanRegistry.RegisteredChalan registeredChalan;
 
             @Override
             protected Void doInBackground() throws Exception {
-                savedPdf = ChalanPdf.saveDraft(snapshot, MyClass.login.getDatabase(), java.nio.file.Paths.get("data"));
+                savedChalan = chalanNumber == null
+                        ? LocalSaleChalan.generateChalan(chalanData, database, java.nio.file.Paths.get("drafts"))
+                        : LocalSaleChalan.updatePending(database, chalanNumber, java.nio.file.Paths.get("drafts"), chalanData);
+                savedPdf = ChalanPdf.saveDraft(snapshot, database, java.nio.file.Paths.get("data"), savedChalan.number());
                 BrowserPdfPrint.openPrintDialog(savedPdf);
+                try {
+                    LocalSaleChalan.Draft draft = LocalSaleChalan.prepareForRegistry(database, savedChalan.number(),
+                            java.nio.file.Paths.get("drafts"));
+                    registeredChalan = SaleChalanRegistry.registerPending(database, draft);
+                    LocalSaleChalan.markRegistered(database, savedChalan.number(), java.nio.file.Paths.get("drafts"),
+                            registeredChalan.chalanId(), registeredChalan.status());
+                } catch (Exception error) {
+                    registryError = error;
+                    utils.LogUtils.logError(error);
+                }
                 return null;
             }
 
@@ -1103,15 +1293,76 @@ public class NewBill extends JFrame {
                 printChalanButton.setEnabled(true);
                 try {
                     get();
+                    if (registryError != null) {
+                        JOptionPane.showMessageDialog(NewBill.this, "Chalan " + savedChalan.number()
+                                + " is saved locally and its print dialog was opened.\n"
+                                + "It was not registered in MySQL, so it remains LOCAL_ONLY.\n"
+                                + "You can sync it later when the network is available.\n"
+                                + registryError.getMessage(), "Chalan saved locally", JOptionPane.WARNING_MESSAGE);
+                    }
                 } catch (Exception printError) {
                     utils.LogUtils.logError(printError);
                     Throwable cause = printError.getCause() == null ? printError : printError.getCause();
-                    String message = savedPdf == null ? "The chalan PDF could not be created.\n" + cause.getMessage()
-                            : "The chalan PDF is saved.\n" + cause.getMessage() + "\nPDF: " + savedPdf;
+                    String message = savedChalan == null
+                            ? "The chalan could not be saved. Nothing was printed.\n" + cause.getMessage()
+                            : "Chalan " + savedChalan.number() + " is saved as PENDING_SUBMISSION.\nJSON: "
+                            + savedChalan.file() + "\n" + (savedPdf == null ? "Its PDF could not be created."
+                            : "PDF: " + savedPdf) + "\n" + cause.getMessage();
                     JOptionPane.showMessageDialog(NewBill.this, message, "Open chalan for printing", JOptionPane.WARNING_MESSAGE);
                 }
             }
         }.execute();
+    }
+
+    private Map<String, Object> captureChalanSnapshot(DefaultTableModel snapshot) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("username", utils.AppSettings.getSelectedUsername());
+        data.put("databaseBillId", "NA");
+        data.put("customerName", customerName);
+        data.put("selectedCustomer", customerComboBox.getSelectedItem() == null ? null : customerComboBox.getSelectedItem().toString());
+        data.put("billDateTime", dateTime == null ? null : dateTime.toString());
+        data.put("selectedDateText", dateComboBox.getSelectedItem() == null ? null : dateComboBox.getSelectedItem().toString());
+        data.put("selectedOrderType", slipTypeComboBox.getSelectedItem() == null ? null : slipTypeComboBox.getSelectedItem().toString());
+        data.put("goldRate", goldrate == null ? null : goldrate.toPlainString());
+        data.put("goldRateInputText", goldRateTextField.getText());
+        data.put("grandTotalText", grandTotalLabel.getText());
+        String[] keys = {"serialNumber", "orderSlipQuantity", "itemName", "quantity", "designId",
+                "labour", "raw", "dullChillai", "meena", "rhodium", "nagSetting", "otherBase",
+                "otherDetails", "totalBaseCost", "goldPlatingWeight", "totalGoldCost", "totalFinalCost"};
+        java.util.List<String> columns = new ArrayList<>();
+        java.util.List<java.util.List<String>> rows = new ArrayList<>();
+        java.util.List<Map<String, Object>> items = new ArrayList<>();
+        for (int column = 0; column < snapshot.getColumnCount(); column++) columns.add(snapshot.getColumnName(column));
+        for (int row = 0; row < snapshot.getRowCount(); row++) {
+            java.util.List<String> values = new ArrayList<>();
+            Map<String, Object> item = new LinkedHashMap<>();
+            for (int column = 0; column < snapshot.getColumnCount(); column++) {
+                Object value = snapshot.getValueAt(row, column);
+                String text = value == null ? null : value.toString();
+                values.add(text);
+                if (column < keys.length) item.put(keys[column], text);
+            }
+            rows.add(values); // Includes the blank entry row and preserves null versus empty text.
+            if (row < snapshot.getRowCount() - 1) items.add(item);
+        }
+        data.put("items", items);
+        data.put("columnKeys", Arrays.asList(keys));
+        data.put("columnHeaders", columns);
+        data.put("rows", rows);
+        Map<String, Object> associations = new LinkedHashMap<>();
+        snoToItemIdMap.forEach((serial, id) -> associations.put(serial.toString(), id));
+        data.put("orderSlipAssociations", associations);
+        java.util.List<java.util.List<Integer>> disabledCells = new ArrayList<>();
+        for (Integer[] cell : listOfNonEditableCells) disabledCells.add(Arrays.asList(cell.clone()));
+        data.put("nonEditableCells", disabledCells);
+        data.put("nextSerialState", sno);
+        data.put("itemIdState", itemID);
+        data.put("updateThroughSlip", updateThroughSlip);
+        data.put("notThroughOrderSlip", notThroughOrderSlip);
+        data.put("customerEnabled", customerComboBox.isEnabled());
+        data.put("selectedRow", billTable.getSelectedRow());
+        data.put("selectedColumn", billTable.getSelectedColumn());
+        return data;
     }
 //    private void insertRandomValues(int rows) {
 //        Random rand = new Random();

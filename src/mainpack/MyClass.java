@@ -229,6 +229,11 @@ public class MyClass {
         }
     }
 
+    /** Background work that may fail normally (for example, deferred chalan registration). */
+    public static Connection createConnectionSilently() throws SQLException {
+        return getConnectionPool().getConnection();
+    }
+
     private static SQLException findDatabaseError(SQLException exception) {
         SQLException databaseError = exception;
         Throwable cause = exception;

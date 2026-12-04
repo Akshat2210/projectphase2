@@ -50,6 +50,17 @@ public class DBStructure {
     public static final String BILLS_CUSTOMER_NAME = "customer_name";
     public static final String BILLS_DRAFT = "drafts";
     public static final String BILLS_BILL_NUMBER = "BillNumber";
+
+    // ====================== chalanBillConnectionTable ======================
+    public static final String CHALAN_BILL_CONNECTION_TABLE = "chalanBillConnectionTable";
+    public static final String CHALAN_BILL_CONNECTION_ID = "chalanid";
+    public static final String CHALAN_BILL_CONNECTION_DRAFT_ID = "draftid";
+    public static final String CHALAN_BILL_CONNECTION_MACHINE_ID = "machineid";
+    public static final String CHALAN_BILL_CONNECTION_LOCAL_NUMBER = "localchalannumber";
+    public static final String CHALAN_BILL_CONNECTION_BILL_NUMBER = "billnumber";
+    public static final String CHALAN_BILL_CONNECTION_BILL_TYPE = "billType";
+    public static final String CHALAN_BILL_CONNECTION_STATUS = "status";
+
     // ====================== customers ======================
     public static final String CUSTOMERS_TABLE = "customers";
     public static final String CUSTOMERS_CUSTOMER_ID = "customer_id";

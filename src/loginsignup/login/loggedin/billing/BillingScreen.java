@@ -1,8 +1,8 @@
 package loginsignup.login.loggedin.billing;
 
 import loginsignup.login.loggedin.MainScreen;
+import loginsignup.login.loggedin.billing.drafts.DraftScreen;
 import loginsignup.login.loggedin.billing.newBill.NewBill;
-import loginsignup.login.loggedin.billing.newBill.SearchResultWindow;
 import loginsignup.login.loggedin.billing.purcahseBill.PurchaseBill;
 import loginsignup.login.loggedin.billing.viewbills.ViewBackendBill;
 import loginsignup.login.loggedin.billing.viewbills.ViewCustomerBill;
@@ -27,6 +27,7 @@ public class BillingScreen extends JFrame {
 
     private JButton viewBillButton;
     private JButton newPurchaseButton;
+    private JButton draftButton;
 
     public JButton getNewBillButton() {
         return newBillButton;
@@ -85,6 +86,12 @@ public class BillingScreen extends JFrame {
                 purchaseBill.setVisible(true);
                 setVisible(false);
             }
+        });
+        draftButton.addActionListener(e -> {
+            DraftScreen draftScreen = new DraftScreen(BillingScreen.this);
+            draftScreen.init();
+            draftScreen.setVisible(true);
+            setVisible(false);
         });
 
     }

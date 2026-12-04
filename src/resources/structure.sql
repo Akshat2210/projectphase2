@@ -74,6 +74,32 @@ CREATE TABLE `bills` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
+-- Table structure for table `chalanBillConnectionTable`
+--
+
+DROP TABLE IF EXISTS `chalanBillConnectionTable`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `chalanBillConnectionTable` (
+  `chalanid` bigint NOT NULL AUTO_INCREMENT,
+  `draftid` char(36) NOT NULL,
+  `machineid` varchar(100) NOT NULL,
+  `localchalannumber` bigint NOT NULL,
+  `billnumber` int DEFAULT NULL,
+  `billType` enum('purchase','sale') NOT NULL DEFAULT 'sale',
+  `status` enum('PENDING_BILL','SUBMITTED','VERIFICATION_REQUIRED') NOT NULL DEFAULT 'PENDING_BILL',
+  `createdat` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updatedat` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`chalanid`),
+  UNIQUE KEY `uq_chalan_draftid` (`draftid`),
+  UNIQUE KEY `uq_chalan_machine_number` (`machineid`,`localchalannumber`),
+  KEY `idx_chalan_bill` (`billType`,`billnumber`),
+  CONSTRAINT `chk_chalan_sale_bill` CHECK (`billType` = 'sale'),
+  CONSTRAINT `fk_chalan_bill_number` FOREIGN KEY (`billType`,`billnumber`) REFERENCES `bills` (`billType`,`BillNumber`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
 -- Table structure for table `customers`
 --
 

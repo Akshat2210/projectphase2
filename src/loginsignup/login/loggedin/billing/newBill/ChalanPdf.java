@@ -38,6 +38,10 @@ public final class ChalanPdf {
     }
 
     public static Path saveDraft(DefaultTableModel model, String database, Path dataFolder) throws Exception {
+        return saveDraft(model, database, dataFolder, null);
+    }
+
+    public static Path saveDraft(DefaultTableModel model, String database, Path dataFolder, Long chalanNumber) throws Exception {
         List<ChalanItem> items = new ArrayList<>();
         for (int row = 0; row < model.getRowCount(); row++) {
             Integer serial = integerValue(model.getValueAt(row, NewBill.SNO_INDEX));
@@ -51,7 +55,7 @@ public final class ChalanPdf {
                     decimalValue(model.getValueAt(row, NewBill.LABOUR_INDEX))));
         }
         if (items.isEmpty()) throw new IllegalStateException("Add at least one item before printing a chalan.");
-        return save(items, "draft", database, dataFolder);
+        return save(items, chalanNumber == null ? "draft" : "chalan_" + chalanNumber, database, dataFolder, chalanNumber);
     }
 
     public static Path saveForBill(int billId, String database, Path dataFolder) throws Exception {
@@ -79,10 +83,10 @@ public final class ChalanPdf {
             }
         }
         if (items.isEmpty()) throw new IllegalStateException("This bill has no items to print on a chalan.");
-        return save(items, String.valueOf(billId), database, dataFolder);
+        return save(items, String.valueOf(billId), database, dataFolder, null);
     }
 
-    private static Path save(List<ChalanItem> items, String documentId, String database, Path dataFolder) throws Exception {
+    private static Path save(List<ChalanItem> items, String documentId, String database, Path dataFolder, Long chalanNumber) throws Exception {
         validateFolderName(database);
         Path directory = dataFolder.toAbsolutePath().normalize().resolve(database).resolve("chalans");
         Files.createDirectories(directory);
@@ -91,7 +95,7 @@ public final class ChalanPdf {
         Path destination = directory.resolve(documentId + "_" + timestamp + ".pdf");
         Path temporary = Files.createTempFile(directory, ".chalan-", ".tmp");
         try {
-            render(items, temporary);
+            render(items, temporary, chalanNumber);
             Files.move(temporary, destination);
             return destination;
         } finally {
@@ -99,7 +103,7 @@ public final class ChalanPdf {
         }
     }
 
-    private static void render(List<ChalanItem> items, Path target) throws Exception {
+    private static void render(List<ChalanItem> items, Path target, Long chalanNumber) throws Exception {
         Document document = new Document(PageSize.A4, 25, 25, 35, 35);
         try (OutputStream output = Files.newOutputStream(target)) {
             PdfWriter.getInstance(document, output);
@@ -114,9 +118,9 @@ public final class ChalanPdf {
                 Font tableFont = new Font(baseFont, 9 * scale, Font.NORMAL, Color.BLACK);
                 Font headingFont = new Font(baseFont, 10 * scale, Font.BOLD, Color.BLACK);
 
-                renderCopy(document, items, "CUSTOMER COPY", titleFont, tableFont, headingFont);
+                renderCopy(document, items, "CUSTOMER COPY", titleFont, tableFont, headingFont, chalanNumber);
                 document.newPage();
-                renderCopy(document, items, "OFFICE COPY", titleFont, tableFont, headingFont);
+                renderCopy(document, items, "OFFICE COPY", titleFont, tableFont, headingFont, chalanNumber);
             } finally {
                 document.close();
             }
@@ -124,8 +128,9 @@ public final class ChalanPdf {
     }
 
     private static void renderCopy(Document document, List<ChalanItem> items, String copyLabel,
-                                   Font titleFont, Font tableFont, Font headingFont) throws Exception {
-        Paragraph label = new Paragraph(copyLabel, tableFont);
+                                   Font titleFont, Font tableFont, Font headingFont, Long chalanNumber) throws Exception {
+        Paragraph label = new Paragraph(copyLabel + (chalanNumber == null ? "" : "   Chalan No: " + chalanNumber
+                + "   PENDING SUBMISSION"), tableFont);
         label.setSpacingAfter(8);
         document.add(label);
 
