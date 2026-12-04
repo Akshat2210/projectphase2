@@ -649,6 +649,7 @@ public class NewBill extends JFrame {
             @Override
 
             public void actionPerformed(ActionEvent e) {
+                if (chalanLoaded) return;
                 Action oldAction = billTable.getActionMap().get("deleteRow");
                 billTable.getActionMap().remove("deleteRow");
                 int selectedRow = billTable.getSelectedRow(); // Get selected row
@@ -746,8 +747,7 @@ public class NewBill extends JFrame {
         tableModel = new DefaultTableModel(billDetails, 1) {
             @Override
             public boolean isCellEditable(int row, int column) {
-                if (chalanLoaded) for (Integer[] cell : listOfNonEditableCells)
-                    if (cell[0] == row && cell[1] == column) return false;
+                if (chalanLoaded) return false;
                 if (column == SNO_INDEX) return false;
                 if (column == ORDER_SLIP_QUANTITY_INDEX) return false;
                 if (column == TOTAL_COST_INDEX) return false;
@@ -1040,6 +1040,7 @@ public class NewBill extends JFrame {
             updateGrandTotalLabel();
             setTitle("CREATE SELL BILL - Chalan " + chalanNumber);
             chalanLoaded = true;
+            lockChalanForSubmission();
         } finally {
             UtilityMethods.addModelListeners(listeners, tableModel);
             loadingChalan = false;
@@ -1052,6 +1053,17 @@ public class NewBill extends JFrame {
             if (value.equals(comboBox.getItemAt(index))) { comboBox.setSelectedIndex(index); return true; }
         }
         return false;
+    }
+
+    /** A saved chalan must be submitted exactly as printed; reprinting remains safe. */
+    private void lockChalanForSubmission() {
+        customerComboBox.setEnabled(false);
+        slipTypeComboBox.setEnabled(false);
+        dateComboBox.setEnabled(false);
+        goldRateTextField.setEnabled(false);
+        resetButton1.setEnabled(false);
+        if (resetButton != null) resetButton.setEnabled(false);
+        if (undoButton != null) undoButton.setEnabled(false);
     }
 
     public void closeFailedChalanLoad() {
