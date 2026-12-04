@@ -48,6 +48,13 @@ public class SaleDraft extends JFrame {
         chalanTable.setModel(new DefaultTableModel());
         try {
             UtilityMethods.generateAndAddNames(customerComboBox);
+        } catch (Exception error) {
+            utils.LogUtils.logError(error);
+            JOptionPane.showMessageDialog(this,
+                    "Could not fetch customers. Local drafts will still be loaded.",
+                    "Could not fetch customers", JOptionPane.WARNING_MESSAGE);
+        }
+        try {
             refreshDrafts();
         } catch (Exception error) {
             utils.LogUtils.logError(error);
