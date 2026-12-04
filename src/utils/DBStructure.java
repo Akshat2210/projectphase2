@@ -57,8 +57,7 @@ public class DBStructure {
     public static final String CHALAN_BILL_CONNECTION_DRAFT_ID = "draftid";
     public static final String CHALAN_BILL_CONNECTION_MACHINE_ID = "machineid";
     public static final String CHALAN_BILL_CONNECTION_LOCAL_NUMBER = "localchalannumber";
-    public static final String CHALAN_BILL_CONNECTION_BILL_NUMBER = "billnumber";
-    public static final String CHALAN_BILL_CONNECTION_BILL_TYPE = "billType";
+    public static final String CHALAN_BILL_CONNECTION_BILL_ID = "billid";
     public static final String CHALAN_BILL_CONNECTION_STATUS = "status";
 
     // ====================== customers ======================

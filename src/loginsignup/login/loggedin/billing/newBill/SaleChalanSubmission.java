@@ -10,7 +10,7 @@ import java.util.*;
 public final class SaleChalanSubmission {
     private SaleChalanSubmission() { }
 
-    public record RegistryChalan(long chalanId, String status, Integer billNumber) { }
+    public record RegistryChalan(long chalanId, String status, Integer billId) { }
 
     /** Reads the central registry without changing a local-only chalan. */
     public static RegistryChalan findRegistry(Connection connection, LocalSaleChalan.Draft draft)
@@ -24,22 +24,22 @@ public final class SaleChalanSubmission {
         if (connection.getAutoCommit()) throw new SQLException("Chalan submission requires the bill transaction.");
         SaleChalanRegistry.registerPending(connection, draft);
         RegistryChalan registry = findRegistry(connection, LocalSaleChalan.registryMetadata(draft), true);
-        if (registry.billNumber() != null || !"PENDING_BILL".equals(registry.status()))
+        if (registry.billId() != null || !"PENDING_BILL".equals(registry.status()))
             throw new SQLException("This chalan is " + registry.status() + " and cannot be submitted again.");
         return registry;
     }
 
     /** Changes the registry only after all ordinary bill writes have succeeded, before the common commit. */
-    public static void markSubmitted(Connection connection, RegistryChalan registry, int billNumber) throws SQLException {
+    public static void markSubmitted(Connection connection, RegistryChalan registry, int billId) throws SQLException {
         if (connection.getAutoCommit()) throw new SQLException("Chalan submission requires the bill transaction.");
         String update = "UPDATE " + DBStructure.CHALAN_BILL_CONNECTION_TABLE + " SET "
-                + DBStructure.CHALAN_BILL_CONNECTION_BILL_NUMBER + "=?,"
+                + DBStructure.CHALAN_BILL_CONNECTION_BILL_ID + "=?,"
                 + DBStructure.CHALAN_BILL_CONNECTION_STATUS + "='SUBMITTED' WHERE "
                 + DBStructure.CHALAN_BILL_CONNECTION_ID + "=? AND "
                 + DBStructure.CHALAN_BILL_CONNECTION_STATUS + "='PENDING_BILL' AND "
-                + DBStructure.CHALAN_BILL_CONNECTION_BILL_NUMBER + " IS NULL";
+                + DBStructure.CHALAN_BILL_CONNECTION_BILL_ID + " IS NULL";
         try (PreparedStatement statement = connection.prepareStatement(update)) {
-            statement.setInt(1, billNumber);
+            statement.setInt(1, billId);
             statement.setLong(2, registry.chalanId());
             if (statement.executeUpdate() != 1)
                 throw new SQLException("The chalan was changed by another submission. No bill was saved.");
@@ -52,7 +52,7 @@ public final class SaleChalanSubmission {
                 + DBStructure.CHALAN_BILL_CONNECTION_MACHINE_ID + ","
                 + DBStructure.CHALAN_BILL_CONNECTION_LOCAL_NUMBER + ","
                 + DBStructure.CHALAN_BILL_CONNECTION_STATUS + ","
-                + DBStructure.CHALAN_BILL_CONNECTION_BILL_NUMBER + " FROM "
+                + DBStructure.CHALAN_BILL_CONNECTION_BILL_ID + " FROM "
                 + DBStructure.CHALAN_BILL_CONNECTION_TABLE + " WHERE "
                 + DBStructure.CHALAN_BILL_CONNECTION_DRAFT_ID + "=?" + (lock ? " FOR UPDATE" : "");
         try (PreparedStatement statement = connection.prepareStatement(query)) {
@@ -61,8 +61,8 @@ public final class SaleChalanSubmission {
                 if (!rows.next()) return null;
                 if (!metadata.machineId().equals(rows.getString(2)) || metadata.localChalanNumber() != rows.getLong(3))
                     throw new SQLException("This chalan draft ID is registered with a different machine or local number.");
-                int billNumber = rows.getInt(5);
-                return new RegistryChalan(rows.getLong(1), rows.getString(4), rows.wasNull() ? null : billNumber);
+                int billId = rows.getInt(5);
+                return new RegistryChalan(rows.getLong(1), rows.getString(4), rows.wasNull() ? null : billId);
             }
         }
     }

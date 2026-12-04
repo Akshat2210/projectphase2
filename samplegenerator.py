@@ -142,7 +142,7 @@ class Sample:
             local_number = self.next_chalan_number()
             self.add("chalanBillConnectionTable", chalanid=self.next_id("chalanBillConnectionTable"),
                      draftid=self.chalan_draft_id(local_number), machineid=self.chalan_machine_id,
-                     localchalannumber=local_number, billnumber=None, billType="sale", status="PENDING_BILL")
+                     localchalannumber=local_number, billid=None, status="PENDING_BILL")
         for slip_type in TYPES:
             self.add("order_slip_number_counters", slip_type=slip_type,
                      next_number=self.slip_numbers[slip_type] + 1)
@@ -217,8 +217,7 @@ class Sample:
             self.add("chalanBillConnectionTable",
                      chalanid=self.next_id("chalanBillConnectionTable"),
                      draftid=self.chalan_draft_id(local_number), machineid=self.chalan_machine_id,
-                     localchalannumber=local_number, billnumber=header["BillNumber"],
-                     billType="sale", status="SUBMITTED")
+                     localchalannumber=local_number, billid=header["BillID"], status="SUBMITTED")
         total = ZERO
         # Every sale includes neither link, design only, order only, and both links.
         for k in range(self.rng.randint(5, 9)):
@@ -358,12 +357,11 @@ class Sample:
         chalan_ids = set()
         chalan_draft_ids = set()
         chalan_local_numbers = set()
-        sale_bill_numbers = {r["BillNumber"] for r in bills.values() if r["billType"] == "sale"}
+        sale_bill_ids = {r["BillID"] for r in bills.values() if r["billType"] == "sale"}
         require(self.rows["chalanBillConnectionTable"], "Missing submitted sale chalan coverage")
         pending_chalans = 0
         submitted_chalans = 0
         for row in self.rows["chalanBillConnectionTable"]:
-            require(row["billType"] == "sale", "Sample chalan must link a sale bill")
             require(row["chalanid"] not in chalan_ids, "Duplicate chalan ID")
             require(row["draftid"] not in chalan_draft_ids, "Duplicate chalan draft ID")
             require((row["machineid"], row["localchalannumber"]) not in chalan_local_numbers,
@@ -372,10 +370,10 @@ class Sample:
             chalan_draft_ids.add(row["draftid"])
             chalan_local_numbers.add((row["machineid"], row["localchalannumber"]))
             if row["status"] == "SUBMITTED":
-                require(row["billnumber"] in sale_bill_numbers, "Submitted chalan links a missing sale bill")
+                require(row["billid"] in sale_bill_ids, "Submitted chalan links a missing sale bill")
                 submitted_chalans += 1
             elif row["status"] == "PENDING_BILL":
-                require(row["billnumber"] is None, "Pending chalan must not have a bill number")
+                require(row["billid"] is None, "Pending chalan must not have a bill ID")
                 pending_chalans += 1
             else:
                 raise ValueError("Unexpected sample chalan status")
@@ -514,15 +512,6 @@ def render(sample, ddl, database, seed):
         # Keep the schema's column definitions/FKs; omit old dump auto-increment counters.
         statement = ddl[table].replace("CREATE TABLE", "CREATE TABLE IF NOT EXISTS", 1)
         statement = re.sub(r" AUTO_INCREMENT=\d+", "", statement)
-        if table == "chalanBillConnectionTable":
-            # MySQL rejects this CHECK when billType also participates in the
-            # cascading composite foreign key. Every generated registry row is
-            # already sale-only, so the sample dump still obeys that rule.
-            statement = re.sub(
-                r"\n\s*CONSTRAINT `chk_chalan_sale_bill` CHECK \(`billType` = 'sale'\),",
-                "",
-                statement,
-            )
         return statement
 
     for table in TABLES:

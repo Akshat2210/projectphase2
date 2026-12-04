@@ -8,7 +8,7 @@ ALTER TABLE `chalanBillConnectionTable`
   ADD COLUMN `draftid` char(36) DEFAULT NULL AFTER `chalanid`,
   ADD COLUMN `machineid` varchar(100) NOT NULL DEFAULT 'legacy' AFTER `draftid`,
   ADD COLUMN `localchalannumber` bigint DEFAULT NULL AFTER `machineid`,
-  ADD COLUMN `status` enum('PENDING_BILL','SUBMITTED','VERIFICATION_REQUIRED') NOT NULL DEFAULT 'PENDING_BILL' AFTER `billType`,
+  ADD COLUMN `status` enum('PENDING_BILL','SUBMITTED','VERIFICATION_REQUIRED') NOT NULL DEFAULT 'PENDING_BILL' AFTER `billid`,
   ADD COLUMN `createdat` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP AFTER `status`,
   ADD COLUMN `updatedat` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP AFTER `createdat`;
 
@@ -20,7 +20,7 @@ SET `draftid` = UUID(),
 ALTER TABLE `chalanBillConnectionTable`
   MODIFY COLUMN `draftid` char(36) NOT NULL,
   MODIFY COLUMN `localchalannumber` bigint NOT NULL,
-  MODIFY COLUMN `billnumber` int DEFAULT NULL,
+  MODIFY COLUMN `billid` int DEFAULT NULL,
   DROP PRIMARY KEY,
   DROP INDEX `uq_chalanid_temporary`,
   DROP COLUMN `chalanNumber`,

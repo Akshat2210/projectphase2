@@ -1,11 +1,9 @@
 -- Run against the selected development database before using sale-draft submission.
--- BillNumber is unique within billType, so the foreign key includes the sale type.
+-- The registry is sale-only by application flow and links directly to the unique internal BillID.
 CREATE TABLE IF NOT EXISTS `chalanBillConnectionTable` (
   `chalanNumber` bigint NOT NULL,
-  `billnumber` int NOT NULL,
-  `billType` enum('purchase','sale') NOT NULL DEFAULT 'sale',
+  `billid` int NOT NULL,
   PRIMARY KEY (`chalanNumber`),
-  KEY `idx_chalan_bill` (`billType`,`billnumber`),
-  CONSTRAINT `chk_chalan_sale_bill` CHECK (`billType` = 'sale'),
-  CONSTRAINT `fk_chalan_bill_number` FOREIGN KEY (`billType`,`billnumber`) REFERENCES `bills` (`billType`,`BillNumber`) ON DELETE CASCADE ON UPDATE CASCADE
+  KEY `idx_chalan_bill` (`billid`),
+  CONSTRAINT `fk_chalan_bill_id` FOREIGN KEY (`billid`) REFERENCES `bills` (`BillID`) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

@@ -13,7 +13,7 @@ import java.sql.SQLException;
 public final class SaleChalanRegistry {
     private SaleChalanRegistry() { }
 
-    public record RegisteredChalan(long chalanId, String status, Integer billNumber) { }
+    public record RegisteredChalan(long chalanId, String status, Integer billId) { }
 
     public static RegisteredChalan registerPending(String database, LocalSaleChalan.Draft draft)
             throws SQLException, IOException {
@@ -50,7 +50,7 @@ public final class SaleChalanRegistry {
                 + DBStructure.CHALAN_BILL_CONNECTION_MACHINE_ID + ","
                 + DBStructure.CHALAN_BILL_CONNECTION_LOCAL_NUMBER + ","
                 + DBStructure.CHALAN_BILL_CONNECTION_STATUS + ","
-                + DBStructure.CHALAN_BILL_CONNECTION_BILL_NUMBER + " FROM "
+                + DBStructure.CHALAN_BILL_CONNECTION_BILL_ID + " FROM "
                 + DBStructure.CHALAN_BILL_CONNECTION_TABLE + " WHERE "
                 + DBStructure.CHALAN_BILL_CONNECTION_DRAFT_ID + "=?";
         try (PreparedStatement statement = connection.prepareStatement(select)) {
@@ -59,8 +59,8 @@ public final class SaleChalanRegistry {
                 if (!rows.next()) throw new SQLException("The saved chalan registry row could not be found.");
                 if (!metadata.machineId().equals(rows.getString(2)) || metadata.localChalanNumber() != rows.getLong(3))
                     throw new SQLException("This chalan draft ID is already registered with a different machine or local number.");
-                int billNumber = rows.getInt(5);
-                return new RegisteredChalan(rows.getLong(1), rows.getString(4), rows.wasNull() ? null : billNumber);
+                int billId = rows.getInt(5);
+                return new RegisteredChalan(rows.getLong(1), rows.getString(4), rows.wasNull() ? null : billId);
             }
         }
     }

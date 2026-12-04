@@ -337,7 +337,7 @@ public class NewBill extends JFrame {
             linkTransactionsStatement.setDate(3, java.sql.Date.valueOf(getDateTime().toLocalDate()));
             linkTransactionsStatement.executeUpdate();
 
-            if (submittedChalan != null) SaleChalanSubmission.markSubmitted(conn, submittedChalan, billNumber);
+            if (submittedChalan != null) SaleChalanSubmission.markSubmitted(conn, submittedChalan, getCurBillID());
             commitStarted = true;
             conn.commit(); // A missing reply does not prove that MySQL rejected this commit.
             saveCommitted = true;
@@ -990,7 +990,7 @@ public class NewBill extends JFrame {
         LocalSaleChalan.Draft draft = LocalSaleChalan.read(chalanDatabase, chalanNumber, java.nio.file.Path.of("drafts"));
         LocalSaleChalan.Draft registryDraft = LocalSaleChalan.prepareForRegistry(chalanDatabase, chalanNumber, java.nio.file.Path.of("drafts"));
         SaleChalanSubmission.RegistryChalan registry = SaleChalanSubmission.findRegistry(transacTemp, registryDraft);
-        if (registry != null && (registry.billNumber() != null || !"PENDING_BILL".equals(registry.status())))
+        if (registry != null && (registry.billId() != null || !"PENDING_BILL".equals(registry.status())))
             throw new IllegalStateException("This chalan is " + registry.status() + " and cannot be submitted again.");
         if (!"PENDING_SUBMISSION".equals(draft.status())) throw new IllegalStateException("This chalan is " + draft.status() + "; check it before reopening.");
         Map<String, Object> saved = draft.snapshot();
