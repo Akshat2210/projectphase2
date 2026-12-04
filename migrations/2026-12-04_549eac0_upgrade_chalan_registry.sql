@@ -1,4 +1,4 @@
--- Run after 2026-12-02_chalan_bill_connections.sql.
+-- Run after 2026-12-02_549eac0_create_chalan_bill_links.sql.
 -- Upgrades existing submitted chalan-to-bill links into the chalan registry.
 -- Existing rows become legacy submitted chalans; their original creation time is unavailable.
 
