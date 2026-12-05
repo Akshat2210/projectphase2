@@ -1240,29 +1240,26 @@ public class NewBill extends JFrame {
 
     /** Saves a local chalan, opens its PDF, then attempts a non-blocking registry upload. */
     private void printCurrentChalan() {
-        if (chalanPrintBusy) return;
-        if (saveCommitted || saveOutcomeUnknown || selectionRecoveryFailed) {
-            JOptionPane.showMessageDialog(this, "This bill is saved or requires database verification. It cannot be saved as a pending chalan.",
-                    "Check bill status", JOptionPane.WARNING_MESSAGE);
+        if (saveOutcomeUnknown || saveCommitted || chalanPrintBusy) return;
+        if (selectionRecoveryFailed) {
+            JOptionPane.showMessageDialog(this, "This draft could not be recovered safely. Go Back and reopen it.");
             return;
         }
-        if (billTable.isEditing() && !billTable.getCellEditor().stopCellEditing()) {
-            JOptionPane.showMessageDialog(this, "Finish editing the item before printing the chalan.",
-                    "Finish editing", JOptionPane.WARNING_MESSAGE);
+        if (billTable.isEditing()) {
+            JOptionPane.showMessageDialog(this, "please complete changes and stop editing before submiting", "Error", JOptionPane.ERROR_MESSAGE);
             return;
         }
         // Once saved, this window becomes a locked chalan. Reject unfinished rows before that handoff.
         if (!allQuantityValid()) return;
         if (customerComboBox.getSelectedIndex() <= 0) {
-            JOptionPane.showMessageDialog(this, "Select a customer before saving a chalan.");
+            JOptionPane.showMessageDialog(this, "select customer please");
             return;
         }
         DefaultTableModel current = (DefaultTableModel) billTable.getModel();
-        for (int row = 0; row < current.getRowCount() - 1; row++) {
-            if (getStringValue(current, row, ITEM_NAME_INDEX, "").isBlank()) {
-                JOptionPane.showMessageDialog(this, "Enter an item name in row " + (row + 1) + " before saving a chalan.");
-                return;
-            }
+        String validationError = chalanSubmissionValueError(current);
+        if (validationError != null) {
+            JOptionPane.showMessageDialog(this, validationError, "Error", JOptionPane.ERROR_MESSAGE);
+            return;
         }
         DefaultTableModel snapshot = new DefaultTableModel();
         DefaultTableModel source = (DefaultTableModel) billTable.getModel();
@@ -1364,6 +1361,24 @@ public class NewBill extends JFrame {
                 }
             }
         }.execute();
+    }
+
+    /** Use the same name normalization and numeric conversions as insertData, without touching MySQL. */
+    private String chalanSubmissionValueError(DefaultTableModel model) {
+        int[] decimalColumns = {RAW_INDEX, LABOUR_INDEX, DULL_CHILLAI_INDEX, MEENA_INDEX,
+                RHODIUM_INDEX, NAG_SETTING_INDEX, OTHER_BASE_INDEX, PLUSGOLD,
+                GOLD_WEIGHT_INDEX, GOLD_COST_INDEX, TOTAL_COST_INDEX};
+        for (int row = 0; row < model.getRowCount() - 1; row++) {
+            try {
+                Integer.parseInt(getStringValue(model, row, SNO_INDEX, "0"));
+                String itemName = utils.TextNormalization.trimToEmpty(getStringValue(model, row, ITEM_NAME_INDEX, ""));
+                if (itemName.isEmpty()) return "please do not leave item name empty";
+                for (int column : decimalColumns) getBigDecimalValue(model, row, column);
+            } catch (NumberFormatException error) {
+                return error.getMessage();
+            }
+        }
+        return null;
     }
 
     /** The original entry window now owns the same draft and submits it instead of leaving it pending. */
