@@ -1,6 +1,7 @@
 package loginsignup.login.loggedin.inventorymanagement;
 
 import loginsignup.login.loggedin.inventorymanagement.addinventory.AddInventory;
+import loginsignup.login.loggedin.inventorymanagement.managecategories.ManageCategories;
 import mainpack.MyClass;
 
 import javax.swing.*;
@@ -20,6 +21,7 @@ public class InventoryScreen extends JFrame {
     private JButton backButton;
     private JTable inventoryTable;
     private JButton addInventoryButton;
+    private JButton manageCategoriesButton;
 
     public InventoryScreen() {
 
@@ -48,6 +50,12 @@ public class InventoryScreen extends JFrame {
                 MyClass.addInventory.init();
                 MyClass.addInventory.setVisible(true);
             }
+        });
+        manageCategoriesButton.addActionListener(e -> {
+            ManageCategories manager = new ManageCategories(InventoryScreen.this);
+            setVisible(false);
+            manager.init();
+            manager.setVisible(true);
         });
         DefaultTableModel m = new DefaultTableModel(
                 new Object[][]{},
