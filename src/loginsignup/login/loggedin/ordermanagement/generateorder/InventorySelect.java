@@ -19,6 +19,7 @@ public class InventorySelect extends JFrame {
     private static final int COL_TOTAL_QTY_INDEX = 2;
     private JPanel panel;
     private JButton backButton;
+    private JComboBox<String> categoryComboBox;
     private JTable inventoryTable;
 
     static void main() {
@@ -64,6 +65,8 @@ public class InventorySelect extends JFrame {
         TableRowSorter<DefaultTableModel> sorter = new TableRowSorter<>(model);
         sorter.setSortKeys(List.of(new RowSorter.SortKey(COL_DESIGN_ID_INDEX, SortOrder.ASCENDING)));
         inventoryTable.setRowSorter(sorter);
+        categoryComboBox.addActionListener(event -> fetchData(model));
+        loadInventoryCategories();
         fetchData(model);
         inventoryTable.addMouseListener(new MouseListener() {
             @Override
@@ -192,9 +195,45 @@ public class InventorySelect extends JFrame {
 
 
     Map<String, Integer> rowDesignIdMap;
+    private void loadInventoryCategories() {
+        Object previous = categoryComboBox.getSelectedItem();
+        DefaultComboBoxModel<String> categories = new DefaultComboBoxModel<>();
+        categories.addElement("All Categories");
+        String query = "SELECT DISTINCT " + INVENTORY_CATEGORY_NAME + " FROM "
+                + INVENTORY_CATEGORY_TABLE + " ORDER BY " + INVENTORY_CATEGORY_NAME;
+        try (Connection connection = MyClass.createConnection();
+             PreparedStatement statement = connection.prepareStatement(query);
+             ResultSet rows = statement.executeQuery()) {
+            while (rows.next()) {
+                String category = utils.TextNormalization.trimToEmpty(rows.getString(1));
+                if (!category.isEmpty()) categories.addElement(category);
+            }
+            categoryComboBox.setModel(categories);
+            if (previous != null) categoryComboBox.setSelectedItem(previous);
+        } catch (SQLException exception) {
+            utils.LogUtils.logError(exception);
+            JOptionPane.showMessageDialog(this, "Could not load inventory categories: " + exception.getMessage(),
+                    "Category Error", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private String selectedCategory() {
+        String category = utils.TextNormalization.trimToEmpty(categoryComboBox.getSelectedItem() == null
+                ? "" : categoryComboBox.getSelectedItem().toString());
+        return category.isEmpty() || "All Categories".equals(category) ? null : category;
+    }
+
     public void fetchData(DefaultTableModel model) {
-        String query = "Select " + INVENTORY_DESIGN_ID + ", " + INVENTORY_ITEM_NAME + ", " + INVENTORY_TOTAL_QUANTITY + " from " + INVENTORY_TABLE;
+        model.setRowCount(0);
+        String category = selectedCategory();
+        String query = "SELECT i." + INVENTORY_DESIGN_ID + ", i." + INVENTORY_ITEM_NAME + ", i."
+                + INVENTORY_TOTAL_QUANTITY + " FROM " + INVENTORY_TABLE + " i"
+                + (category == null ? "" : " INNER JOIN " + INVENTORY_CATEGORY_TABLE
+                + " ic ON ic." + INVENTORY_CATEGORY_DESIGN_ID + "=i." + INVENTORY_DESIGN_ID
+                + " WHERE ic." + INVENTORY_CATEGORY_NAME + "=?")
+                + " ORDER BY i." + INVENTORY_DESIGN_ID;
         try (Connection con = MyClass.createConnection(); PreparedStatement preparedStatement = con.prepareStatement(query)) {
+            if (category != null) preparedStatement.setString(1, category);
             try (ResultSet rs = preparedStatement.executeQuery()) {
                 rowDesignIdMap.clear();
                int row=0;

@@ -19,7 +19,9 @@ public class SearchResultWindow extends JFrame {
     private JLabel cutomerName;
     private JLabel panaTypeLabel;
     private JComboBox<String> selectionComboBox;
+    private JComboBox<String> categoryComboBox;
     private final PurchaseBill purchaseBill;
+    private Map<String, Integer> pendingPurchases = Collections.emptyMap();
 
     public SearchResultWindow(PurchaseBill purchaseBill) {
 
@@ -48,6 +50,8 @@ public class SearchResultWindow extends JFrame {
         javax.swing.Timer selectionDelay = new javax.swing.Timer(200, e -> refreshResults());
         selectionDelay.setRepeats(false);
         selectionComboBox.addActionListener(e -> selectionDelay.restart());
+        categoryComboBox.addActionListener(e -> refreshResults());
+        loadInventoryCategories();
         dataTable.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
@@ -71,7 +75,7 @@ public class SearchResultWindow extends JFrame {
     public void setCustomerName(String name) { cutomerName.setText(name); }
 
     public void refreshResults() {
-        updateDisplayedInventory(Collections.emptyMap());
+        updateDisplayedInventory(pendingPurchases);
     }
 
     /**
@@ -79,22 +83,30 @@ public class SearchResultWindow extends JFrame {
      * purchase bill, so the search window remains consistent while editing.
      */
     public void updateDisplayedInventory(Map<String, Integer> pendingPurchases) {
+        this.pendingPurchases = new java.util.HashMap<>(pendingPurchases);
         DefaultTableModel model = (DefaultTableModel) dataTable.getModel();
         model.setRowCount(0);
-        String query = "SELECT " + INVENTORY_DESIGN_ID + ", " + INVENTORY_ITEM_NAME + ", " +
-                INVENTORY_TOTAL_QUANTITY + ", " + INVENTORY_BUY_PRICE + ", " + INVENTORY_SELL_PRICE +
-                " FROM " + INVENTORY_TABLE + " ORDER BY " + INVENTORY_DESIGN_ID;
+        String category = selectedCategory();
+        String query = "SELECT i." + INVENTORY_DESIGN_ID + ", i." + INVENTORY_ITEM_NAME + ", i."
+                + INVENTORY_TOTAL_QUANTITY + ", i." + INVENTORY_BUY_PRICE + ", i." + INVENTORY_SELL_PRICE
+                + " FROM " + INVENTORY_TABLE + " i"
+                + (category == null ? "" : " INNER JOIN " + INVENTORY_CATEGORY_TABLE
+                + " ic ON ic." + INVENTORY_CATEGORY_DESIGN_ID + "=i." + INVENTORY_DESIGN_ID
+                + " WHERE ic." + INVENTORY_CATEGORY_NAME + "=?")
+                + " ORDER BY i." + INVENTORY_DESIGN_ID;
         try (Connection connection = MyClass.createConnection();
-             PreparedStatement statement = connection.prepareStatement(query);
-             ResultSet rows = statement.executeQuery()) {
+             PreparedStatement statement = connection.prepareStatement(query)) {
+            if (category != null) statement.setString(1, category);
+            try (ResultSet rows = statement.executeQuery()) {
             while (rows.next()) {
                 String designId = utils.TextNormalization.trimNullable(rows.getString(INVENTORY_DESIGN_ID));
                 designId = designId == null ? "" : designId.trim();
                 int displayedQuantity = rows.getInt(INVENTORY_TOTAL_QUANTITY)
-                        + pendingPurchases.getOrDefault(designId, 0);
+                        + this.pendingPurchases.getOrDefault(designId, 0);
                 model.addRow(new Object[]{designId, utils.TextNormalization.trimNullable(rows.getString(INVENTORY_ITEM_NAME)),
                         displayedQuantity, rows.getBigDecimal(INVENTORY_BUY_PRICE),
                         rows.getBigDecimal(INVENTORY_SELL_PRICE)});
+            }
             }
             dataTable.revalidate();
             dataTable.repaint();
@@ -103,6 +115,34 @@ public class SearchResultWindow extends JFrame {
             JOptionPane.showMessageDialog(this, "Could not load inventory: " + exception.getMessage(),
                     "Inventory Error", JOptionPane.ERROR_MESSAGE);
         }
+    }
+
+    private void loadInventoryCategories() {
+        Object previous = categoryComboBox.getSelectedItem();
+        DefaultComboBoxModel<String> model = new DefaultComboBoxModel<>();
+        model.addElement("All Categories");
+        String query = "SELECT DISTINCT " + INVENTORY_CATEGORY_NAME + " FROM "
+                + INVENTORY_CATEGORY_TABLE + " ORDER BY " + INVENTORY_CATEGORY_NAME;
+        try (Connection connection = MyClass.createConnection();
+             PreparedStatement statement = connection.prepareStatement(query);
+             ResultSet rows = statement.executeQuery()) {
+            while (rows.next()) {
+                String category = utils.TextNormalization.trimToEmpty(rows.getString(1));
+                if (!category.isEmpty()) model.addElement(category);
+            }
+            categoryComboBox.setModel(model);
+            if (previous != null) categoryComboBox.setSelectedItem(previous);
+        } catch (SQLException exception) {
+            utils.LogUtils.logError(exception);
+            JOptionPane.showMessageDialog(this, "Could not load inventory categories: " + exception.getMessage(),
+                    "Category Error", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private String selectedCategory() {
+        String category = utils.TextNormalization.trimToEmpty(categoryComboBox.getSelectedItem() == null
+                ? "" : categoryComboBox.getSelectedItem().toString());
+        return category.isEmpty() || "All Categories".equals(category) ? null : category;
     }
 
     private void activateSelection() {
