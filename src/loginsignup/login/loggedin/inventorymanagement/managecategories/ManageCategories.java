@@ -26,8 +26,13 @@ public final class ManageCategories extends JFrame {
     private JButton saveButton;
     private JTable inventoryTable;
     private JLabel statusLabel;
+    private JButton toggleDisplayedCategoryButton;
     private DefaultTableModel tableModel;
+    private TableRowSorter<DefaultTableModel> tableSorter;
     private boolean loadingCategories;
+    private DisplayMode displayMode = DisplayMode.ALL;
+
+    private enum DisplayMode { ALL, INCLUDED, NOT_INCLUDED }
 
     public ManageCategories(InventoryScreen parent) {
         this.parent = parent;
@@ -42,12 +47,14 @@ public final class ManageCategories extends JFrame {
             @Override public Class<?> getColumnClass(int column) { return column == 0 ? Boolean.class : String.class; }
         };
         inventoryTable.setModel(tableModel);
-        inventoryTable.setRowSorter(new TableRowSorter<>(tableModel));
+        tableSorter = new TableRowSorter<>(tableModel);
+        inventoryTable.setRowSorter(tableSorter);
         categoryComboBox.addActionListener(e -> {
             if (!loadingCategories) loadSelectedCategory();
         });
         useNewCategoryButton.addActionListener(e -> selectNewCategory());
         saveButton.addActionListener(e -> saveCategoryMembership());
+        toggleDisplayedCategoryButton.addActionListener(e -> toggle());
         backButton.addActionListener(e -> {
             parent.setVisible(true);
             dispose();
@@ -123,6 +130,9 @@ public final class ManageCategories extends JFrame {
         String category = selectedCategory();
         tableModel.setRowCount(0);
         saveButton.setEnabled(category != null);
+        toggleDisplayedCategoryButton.setEnabled(category != null);
+        displayMode = DisplayMode.ALL;
+        applyDisplayMode();
         if (category == null) {
             statusLabel.setText("Select a category, or enter a new category name.");
             return;
@@ -148,6 +158,43 @@ public final class ManageCategories extends JFrame {
             statusLabel.setText("Could not load inventory for this category.");
             JOptionPane.showMessageDialog(this, "Could not load category designs: " + error.getMessage(),
                     "Category Error", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    /** Cycles the displayed designs: all, designs in the category, then designs outside it. */
+    private void toggle() {
+        if (selectedCategory() == null) return;
+        displayMode = switch (displayMode) {
+            case ALL -> DisplayMode.INCLUDED;
+            case INCLUDED -> DisplayMode.NOT_INCLUDED;
+            case NOT_INCLUDED -> DisplayMode.ALL;
+        };
+        applyDisplayMode();
+    }
+
+    private void applyDisplayMode() {
+        if (tableSorter == null) return;
+        switch (displayMode) {
+            case ALL -> {
+                tableSorter.setRowFilter(null);
+                toggleDisplayedCategoryButton.setText("Showing: all designs");
+            }
+            case INCLUDED -> {
+                tableSorter.setRowFilter(new RowFilter<DefaultTableModel, Integer>() {
+                    @Override public boolean include(Entry<? extends DefaultTableModel, ? extends Integer> entry) {
+                        return Boolean.TRUE.equals(entry.getValue(0));
+                    }
+                });
+                toggleDisplayedCategoryButton.setText("Showing: in category");
+            }
+            case NOT_INCLUDED -> {
+                tableSorter.setRowFilter(new RowFilter<DefaultTableModel, Integer>() {
+                    @Override public boolean include(Entry<? extends DefaultTableModel, ? extends Integer> entry) {
+                        return !Boolean.TRUE.equals(entry.getValue(0));
+                    }
+                });
+                toggleDisplayedCategoryButton.setText("Showing: not in category");
+            }
         }
     }
 
