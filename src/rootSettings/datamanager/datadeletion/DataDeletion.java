@@ -250,10 +250,22 @@ public class DataDeletion extends JFrame {
                 // Fail closed: no accounting mutations happen until a full authenticated backup exists.
                 java.nio.file.Path backup = ProtectedDeletionBackup.create(database, recoveryPassword, backupDirectory);
 
+                // Preserve receipts attached to bills which survive this cutoff. Snapshot IDs once so
+                // the customer opening, journal opening and deletions all use exactly the same set.
+                try (Statement statement = connection.createStatement()) {
+                    statement.execute("DROP TEMPORARY TABLE IF EXISTS deletion_retained_transactions");
+                    statement.execute("CREATE TEMPORARY TABLE deletion_retained_transactions " +
+                            "(transaction_id INT NOT NULL PRIMARY KEY) ENGINE=InnoDB");
+                }
+                executeCutoff(connection, "INSERT INTO deletion_retained_transactions (transaction_id) " +
+                        "SELECT t.transaction_id FROM transactions t JOIN bills b ON b.BillID=t.billid " +
+                        "WHERE b.date >= ? OR b.date IS NULL", endExclusive, 1);
+
                 Map<String, BigDecimal> opening = new LinkedHashMap<>();
                 try (PreparedStatement statement = connection.prepareStatement(
-                        "SELECT accountname, SUM(debit - credit) AS net FROM journalentry " +
-                                "WHERE date < ? GROUP BY accountname")) {
+                        "SELECT j.accountname, SUM(j.debit - j.credit) AS net FROM journalentry j " +
+                                "WHERE j.date < ? AND NOT EXISTS (SELECT 1 FROM deletion_retained_transactions r " +
+                                "WHERE r.transaction_id=j.transaction_id) GROUP BY j.accountname")) {
                     statement.setDate(1, endExclusive);
                     try (ResultSet rows = statement.executeQuery()) {
                         while (rows.next()) opening.put(rows.getString("accountname"), rows.getBigDecimal("net"));
@@ -266,7 +278,9 @@ public class DataDeletion extends JFrame {
                         "SELECT b.customer_name, SUM(bd.TotalFinalCost) AS net FROM bills b " +
                         "JOIN billdetails bd ON bd.BillID = b.BillID WHERE b.date < ? GROUP BY b.customer_name" +
                         ") b ON b.customer_name = c.customer_name LEFT JOIN (" +
-                        "SELECT customer_name, SUM(amount) AS net FROM transactions WHERE date < ? GROUP BY customer_name" +
+                        "SELECT t.customer_name, SUM(t.amount) AS net FROM transactions t WHERE t.date < ? " +
+                        "AND NOT EXISTS (SELECT 1 FROM deletion_retained_transactions r " +
+                        "WHERE r.transaction_id=t.transaction_id) GROUP BY t.customer_name" +
                         ") t ON t.customer_name = c.customer_name LEFT JOIN (" +
                         "SELECT accountname, SUM(debit-credit) AS net FROM journalentry " +
                         "WHERE date < ? AND transaction_type = 'direct' GROUP BY accountname" +
@@ -284,14 +298,19 @@ public class DataDeletion extends JFrame {
 
                 // Detach surviving children before ON DELETE CASCADE can remove them.
                 executeCutoff(connection, "UPDATE journalentry j JOIN bills b ON b.BillID = j.billid " +
-                        "SET j.billid = NULL WHERE b.date < ? AND j.date >= ?", endExclusive, 2);
+                        "SET j.billid = NULL WHERE b.date < ? AND (j.date >= ? OR EXISTS " +
+                        "(SELECT 1 FROM deletion_retained_transactions r WHERE r.transaction_id=j.transaction_id))", endExclusive, 2);
                 executeCutoff(connection, "UPDATE journalentry j JOIN transactions t ON t.transaction_id = j.transaction_id " +
-                        "SET j.transaction_id = NULL WHERE t.date < ? AND j.date >= ?", endExclusive, 2);
+                        "SET j.transaction_id = NULL WHERE t.date < ? AND j.date >= ? AND NOT EXISTS " +
+                        "(SELECT 1 FROM deletion_retained_transactions r WHERE r.transaction_id=t.transaction_id)", endExclusive, 2);
                 executeCutoff(connection, "UPDATE transactions t JOIN bills b ON b.BillID = t.billid " +
                         "SET t.billid = NULL WHERE b.date < ? AND (t.date >= ? OR t.date IS NULL)", endExclusive, 2);
 
-                executeCutoff(connection, "DELETE FROM journalentry WHERE date < ?", endExclusive, 1);
-                executeCutoff(connection, "DELETE FROM transactions WHERE date < ?", endExclusive, 1);
+                // Keep every journal leg of a retained receipt, including Cash/Bank legs with no billid.
+                executeCutoff(connection, "DELETE j FROM journalentry j WHERE j.date < ? AND NOT EXISTS " +
+                        "(SELECT 1 FROM deletion_retained_transactions r WHERE r.transaction_id=j.transaction_id)", endExclusive, 1);
+                executeCutoff(connection, "DELETE t FROM transactions t WHERE t.date < ? AND NOT EXISTS " +
+                        "(SELECT 1 FROM deletion_retained_transactions r WHERE r.transaction_id=t.transaction_id)", endExclusive, 1);
                 executeCutoff(connection, "DELETE FROM bills WHERE date < ?", endExclusive, 1);
                 // Do not delete a partly billed/unbilled slip, or a slip still referenced by a surviving bill.
                 // Item rows cascade; send_items retains its records with the deleted slip links set to NULL.
@@ -328,6 +347,13 @@ public class DataDeletion extends JFrame {
                     exception.addSuppressed(rollbackFailure);
                 }
                 throw exception;
+            } finally {
+                // Temporary tables belong to the physical pooled session, so explicitly remove this one.
+                try (Statement statement = connection.createStatement()) {
+                    statement.execute("DROP TEMPORARY TABLE IF EXISTS deletion_retained_transactions");
+                } catch (SQLException cleanupError) {
+                    utils.LogUtils.logError(cleanupError);
+                }
             }
         }
     }
