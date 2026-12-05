@@ -16,6 +16,7 @@ public final class LocalSaleChalan {
     private LocalSaleChalan() { }
 
     public record SavedChalan(long number, Path file) { }
+    public record OwnedChalan(SavedChalan saved, Lease lease) { }
 
     public record Draft(long number, Map<String, Object> document) {
         public Map<String, Object> snapshot() throws IOException { return object(document.get("snapshot")); }
@@ -168,8 +169,16 @@ public final class LocalSaleChalan {
         Draft draft = read(database, number, draftsFolder);
         if (databaseChalanId <= 0 || registryStatus == null || registryStatus.isBlank())
             throw new IOException("Invalid registered-chalan details.");
+        Object existingId = draft.document().get("databaseChalanId");
+        if (existingId != null && !"NA".equals(existingId.toString())
+                && new BigDecimal(existingId.toString()).compareTo(BigDecimal.valueOf(databaseChalanId)) != 0)
+            throw new IOException("This chalan is already associated with another registry ID.");
         draft.document().put("databaseChalanId", databaseChalanId);
-        draft.document().put("registryStatus", registryStatus);
+        // A delayed upload response must not downgrade a confirmed submission or uncertainty marker.
+        if ("SUBMITTED".equals(draft.status())) draft.document().put("registryStatus", "SUBMITTED");
+        else if ("VERIFICATION_REQUIRED".equals(draft.status())) draft.document().put("registryStatus", "VERIFICATION_REQUIRED");
+        else if (!"SUBMITTED".equals(draft.registryStatus()) && !"VERIFICATION_REQUIRED".equals(draft.registryStatus()))
+            draft.document().put("registryStatus", registryStatus);
         draft.document().put("updatedAt", ZonedDateTime.now(ZoneId.of("Asia/Kolkata")).toString());
         writeAtomically(directory(database, draftsFolder).resolve(number + ".json"), json(draft.document(), 0) + "\n", true);
     }
@@ -219,6 +228,17 @@ public final class LocalSaleChalan {
 
     public static synchronized SavedChalan generateChalan(Map<String, Object> snapshot,
                                                           String database, Path draftsFolder) throws IOException {
+        return createChalan(snapshot, database, draftsFolder, false).saved();
+    }
+
+    /** Acquire the editing lease before publishing JSON, so another window cannot claim the new draft. */
+    public static synchronized OwnedChalan generateOwnedChalan(Map<String, Object> snapshot,
+                                                              String database, Path draftsFolder) throws IOException {
+        return createChalan(snapshot, database, draftsFolder, true);
+    }
+
+    private static OwnedChalan createChalan(Map<String, Object> snapshot, String database,
+                                            Path draftsFolder, boolean own) throws IOException {
         if (database == null || database.isBlank() || database.equals(".") || database.equals("..")
                 || database.matches(".*[<>:\"/\\\\|?*\\p{Cntrl}].*")
                 || database.endsWith(".") || database.endsWith(" ")) {
@@ -251,6 +271,7 @@ public final class LocalSaleChalan {
             }
             if (highest == Long.MAX_VALUE) throw new IOException("Chalan numbering is exhausted.");
             long number = highest + 1;
+            if (own && number > Integer.MAX_VALUE) throw new IOException("Chalan number exceeds the supported bill-window range.");
             Map<String, Object> document = new LinkedHashMap<>();
             document.put("schemaVersion", 1);
             document.put("chalanNumber", number);
@@ -267,8 +288,14 @@ public final class LocalSaleChalan {
             // Reserve before publishing so deleting an old JSON cannot reuse its number.
             writeAtomically(counter, Long.toString(number), true);
             Path target = directory.resolve(number + ".json");
-            writeAtomically(target, json, false);
-            return new SavedChalan(number, target);
+            Lease lease = own ? acquire(database, number, draftsFolder) : null;
+            try {
+                writeAtomically(target, json, false);
+                return new OwnedChalan(new SavedChalan(number, target), lease);
+            } catch (IOException | RuntimeException failure) {
+                if (lease != null) try { lease.close(); } catch (IOException closeError) { failure.addSuppressed(closeError); }
+                throw failure;
+            }
         }
     }
 

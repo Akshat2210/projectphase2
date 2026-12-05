@@ -60,7 +60,8 @@ public final class SaleChalanRegistry {
                 if (!metadata.machineId().equals(rows.getString(2)) || metadata.localChalanNumber() != rows.getLong(3))
                     throw new SQLException("This chalan draft ID is already registered with a different machine or local number.");
                 int billId = rows.getInt(5);
-                return new RegisteredChalan(rows.getLong(1), rows.getString(4), rows.wasNull() ? null : billId);
+                Integer nullableBillId = rows.wasNull() ? null : billId;
+                return new RegisteredChalan(rows.getLong(1), rows.getString(4), nullableBillId);
             }
         }
     }

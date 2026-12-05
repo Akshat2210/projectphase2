@@ -92,6 +92,7 @@ public class NewBill extends JFrame {
     private LocalSaleChalan.Lease chalanLease;
     private boolean loadingChalan;
     private boolean chalanLoaded;
+    private boolean chalanPrintBusy;
     public boolean notThroughOrderSlip = true;
 
     public JTable getBillTable() {
@@ -118,7 +119,7 @@ public class NewBill extends JFrame {
     }
 
     private void setStateWhileTimerRunning(boolean enableState) {
-        if (saveOutcomeUnknown || saveCommitted || selectionRecoveryFailed) return;
+        if (saveOutcomeUnknown || saveCommitted || selectionRecoveryFailed || chalanPrintBusy || chalanLoaded) return;
         billTable.setEnabled(enableState);
         submitButton.setEnabled(enableState);
         if (searchResultWindow != null) {
@@ -136,7 +137,7 @@ public class NewBill extends JFrame {
     }
 
     private boolean insertData() {
-        if (saveOutcomeUnknown || saveCommitted || selectionRecoveryFailed) return false;
+        if (saveOutcomeUnknown || saveCommitted || selectionRecoveryFailed || chalanPrintBusy) return false;
         Savepoint savepoint = null;
         boolean commitStarted = false;
 
@@ -581,7 +582,7 @@ public class NewBill extends JFrame {
         });
         NewBill temp = this;
         submitButton.addActionListener(e -> {
-            if (saveOutcomeUnknown || saveCommitted) return;
+            if (saveOutcomeUnknown || saveCommitted || chalanPrintBusy) return;
             if (selectionRecoveryFailed) {
                 JOptionPane.showMessageDialog(this, "This draft could not be recovered safely. Go Back and reopen it.");
                 return;
@@ -649,7 +650,7 @@ public class NewBill extends JFrame {
             @Override
 
             public void actionPerformed(ActionEvent e) {
-                if (chalanLoaded) return;
+                if (chalanLoaded || chalanPrintBusy) return;
                 Action oldAction = billTable.getActionMap().get("deleteRow");
                 billTable.getActionMap().remove("deleteRow");
                 int selectedRow = billTable.getSelectedRow(); // Get selected row
@@ -944,7 +945,7 @@ public class NewBill extends JFrame {
         UtilityMethods.generateAndAddNames(customerComboBox);
         UtilityMethods.generateAndAddDates(dateComboBox, false);
         javax.swing.Timer customerSelectionDelay = new javax.swing.Timer(200, e -> {
-            if (saveOutcomeUnknown || saveCommitted || selectionRecoveryFailed) return;
+            if (saveOutcomeUnknown || saveCommitted || selectionRecoveryFailed || chalanPrintBusy || chalanLoaded) return;
             try {
                 if (customerComboBox.getSelectedIndex() == 0) {
                     if (searchResultWindow != null) {
@@ -1239,6 +1240,7 @@ public class NewBill extends JFrame {
 
     /** Saves a local chalan, opens its PDF, then attempts a non-blocking registry upload. */
     private void printCurrentChalan() {
+        if (chalanPrintBusy) return;
         if (saveCommitted || saveOutcomeUnknown || selectionRecoveryFailed) {
             JOptionPane.showMessageDialog(this, "This bill is saved or requires database verification. It cannot be saved as a pending chalan.",
                     "Check bill status", JOptionPane.WARNING_MESSAGE);
@@ -1248,6 +1250,19 @@ public class NewBill extends JFrame {
             JOptionPane.showMessageDialog(this, "Finish editing the item before printing the chalan.",
                     "Finish editing", JOptionPane.WARNING_MESSAGE);
             return;
+        }
+        // Once saved, this window becomes a locked chalan. Reject unfinished rows before that handoff.
+        if (!allQuantityValid()) return;
+        if (customerComboBox.getSelectedIndex() <= 0) {
+            JOptionPane.showMessageDialog(this, "Select a customer before saving a chalan.");
+            return;
+        }
+        DefaultTableModel current = (DefaultTableModel) billTable.getModel();
+        for (int row = 0; row < current.getRowCount() - 1; row++) {
+            if (getStringValue(current, row, ITEM_NAME_INDEX, "").isBlank()) {
+                JOptionPane.showMessageDialog(this, "Enter an item name in row " + (row + 1) + " before saving a chalan.");
+                return;
+            }
         }
         DefaultTableModel snapshot = new DefaultTableModel();
         DefaultTableModel source = (DefaultTableModel) billTable.getModel();
@@ -1273,18 +1288,29 @@ public class NewBill extends JFrame {
         // Capture Swing state on the event thread; saving and printing use only this snapshot.
         String database = MyClass.login.getDatabase();
         Map<String, Object> chalanData = captureChalanSnapshot(snapshot);
-        printChalanButton.setEnabled(false);
+        Integer existingChalanNumber = chalanNumber;
+        Map<Component, Boolean> previousStates = new LinkedHashMap<>();
+        for (Component component : new Component[]{printChalanButton, submitButton, backButton, billTable,
+                customerComboBox, dateComboBox, slipTypeComboBox, goldRateTextField, resetButton1,
+                resetButton, undoButton, searchResultWindow}) {
+            if (component != null) { previousStates.put(component, component.isEnabled()); component.setEnabled(false); }
+        }
+        chalanPrintBusy = true;
         new SwingWorker<Void, Void>() {
             private java.nio.file.Path savedPdf;
             private LocalSaleChalan.SavedChalan savedChalan;
             private Exception registryError;
             private SaleChalanRegistry.RegisteredChalan registeredChalan;
+            private LocalSaleChalan.OwnedChalan newlyOwned;
 
             @Override
             protected Void doInBackground() throws Exception {
-                savedChalan = chalanNumber == null
-                        ? LocalSaleChalan.generateChalan(chalanData, database, java.nio.file.Paths.get("drafts"))
-                        : LocalSaleChalan.updatePending(database, chalanNumber, java.nio.file.Paths.get("drafts"), chalanData);
+                if (existingChalanNumber == null) {
+                    newlyOwned = LocalSaleChalan.generateOwnedChalan(chalanData, database, java.nio.file.Paths.get("drafts"));
+                    savedChalan = newlyOwned.saved();
+                } else {
+                    savedChalan = LocalSaleChalan.updatePending(database, existingChalanNumber, java.nio.file.Paths.get("drafts"), chalanData);
+                }
                 savedPdf = ChalanPdf.saveDraft(snapshot, database, java.nio.file.Paths.get("data"), savedChalan.number());
                 BrowserPdfPrint.openPrintDialog(savedPdf);
                 try {
@@ -1302,14 +1328,21 @@ public class NewBill extends JFrame {
 
             @Override
             protected void done() {
-                printChalanButton.setEnabled(true);
                 try {
+                    // Saving JSON establishes ownership even if PDF creation or opening subsequently fails.
+                    if (newlyOwned != null) {
+                        if (!isDisplayable()) {
+                            newlyOwned.lease().close();
+                            return;
+                        }
+                        attachChalan(newlyOwned, database);
+                    }
                     get();
                     if (registryError != null) {
                         JOptionPane.showMessageDialog(NewBill.this, "Chalan " + savedChalan.number()
                                 + " is saved locally and its print dialog was opened.\n"
-                                + "It was not registered in MySQL, so it remains LOCAL_ONLY.\n"
-                                + "You can sync it later when the network is available.\n"
+                                + "Registry synchronization could not be confirmed.\n"
+                                + "You can retry Sync when the network is available.\n"
                                 + registryError.getMessage(), "Chalan saved locally", JOptionPane.WARNING_MESSAGE);
                     }
                 } catch (Exception printError) {
@@ -1321,9 +1354,25 @@ public class NewBill extends JFrame {
                             + savedChalan.file() + "\n" + (savedPdf == null ? "Its PDF could not be created."
                             : "PDF: " + savedPdf) + "\n" + cause.getMessage();
                     JOptionPane.showMessageDialog(NewBill.this, message, "Open chalan for printing", JOptionPane.WARNING_MESSAGE);
+                } finally {
+                    chalanPrintBusy = false;
+                    previousStates.forEach(Component::setEnabled);
+                    if (chalanLoaded) {
+                        lockChalanForSubmission();
+                        if (searchResultWindow != null) { searchResultWindow.dispose(); searchResultWindow = null; }
+                    }
                 }
             }
         }.execute();
+    }
+
+    /** The original entry window now owns the same draft and submits it instead of leaving it pending. */
+    private void attachChalan(LocalSaleChalan.OwnedChalan owned, String database) {
+        chalanNumber = Math.toIntExact(owned.saved().number());
+        chalanDatabase = database;
+        chalanLease = owned.lease();
+        chalanLoaded = true;
+        setTitle("CREATE SELL BILL - Chalan " + chalanNumber);
     }
 
     private Map<String, Object> captureChalanSnapshot(DefaultTableModel snapshot) {
@@ -1695,7 +1744,7 @@ public class NewBill extends JFrame {
         }
     }
 
-    boolean canAddOrderSlipSelection() { return !selectionRecoveryFailed && !saveOutcomeUnknown && !saveCommitted; }
+    boolean canAddOrderSlipSelection() { return !selectionRecoveryFailed && !saveOutcomeUnknown && !saveCommitted && !chalanPrintBusy && !chalanLoaded; }
 
     void blockAfterSelectionRecoveryFailure() {
         selectionRecoveryFailed = true;

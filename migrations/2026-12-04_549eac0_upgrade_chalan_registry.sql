@@ -1,4 +1,6 @@
 -- Run after 2026-12-02_549eac0_create_chalan_bill_links.sql.
+-- If an earlier billnumber-based revision was already applied, first run
+-- 2026-12-05_chalan_billid_compatibility.sql. Do not rerun this upgrade if chalanid already exists.
 -- Upgrades existing submitted chalan-to-bill links into the chalan registry.
 -- Existing rows become legacy submitted chalans; their original creation time is unavailable.
 
