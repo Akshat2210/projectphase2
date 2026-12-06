@@ -93,10 +93,6 @@ public class Send extends JFrame {
             @Override
             public void actionPerformed(ActionEvent e) {
                 if (saving) return;
-                int answer = JOptionPane.showConfirmDialog(Send.this,
-                        "Go back? Any unsaved packet entries will be lost.",
-                        "Confirm going back", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
-                if (answer != JOptionPane.YES_OPTION) return;
                 pushCurrentStateToJson();
                 dispose();
                 processingManagementScreen.setVisible(true);
