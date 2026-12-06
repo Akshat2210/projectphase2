@@ -24,6 +24,7 @@ public final class ManageCategories extends JFrame {
     private JTextField newCategoryField;
     private JButton useNewCategoryButton;
     private JButton saveButton;
+    private JButton deleteCategoryButton;
     private JTable inventoryTable;
     private JLabel statusLabel;
     private JButton toggleDisplayedCategoryButton;
@@ -54,6 +55,7 @@ public final class ManageCategories extends JFrame {
         });
         useNewCategoryButton.addActionListener(e -> selectNewCategory());
         saveButton.addActionListener(e -> saveCategoryMembership());
+        deleteCategoryButton.addActionListener(e -> deleteSelectedCategory());
         toggleDisplayedCategoryButton.addActionListener(e -> toggle());
         backButton.addActionListener(e -> {
             parent.setVisible(true);
@@ -130,6 +132,7 @@ public final class ManageCategories extends JFrame {
         String category = selectedCategory();
         tableModel.setRowCount(0);
         saveButton.setEnabled(category != null);
+        deleteCategoryButton.setEnabled(category != null);
         toggleDisplayedCategoryButton.setEnabled(category != null);
         displayMode = DisplayMode.ALL;
         applyDisplayMode();
@@ -237,6 +240,33 @@ public final class ManageCategories extends JFrame {
         } catch (SQLException error) {
             LogUtils.logError(error);
             JOptionPane.showMessageDialog(this, "Could not save category membership: " + error.getMessage(),
+                    "Category Error", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    /** Deletes the category mapping only; inventory designs, quantities, and prices are untouched. */
+    private void deleteSelectedCategory() {
+        String category = selectedCategory();
+        if (category == null) return;
+
+        int choice = JOptionPane.showConfirmDialog(this,
+                "Delete category \"" + category + "\"?\n\n"
+                        + "This removes its design assignments only. Inventory items and stock are not deleted.",
+                "Delete category", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+        if (choice != JOptionPane.YES_OPTION) return;
+
+        String query = "DELETE FROM " + DBStructure.INVENTORY_CATEGORY_TABLE + " WHERE "
+                + DBStructure.INVENTORY_CATEGORY_NAME + "=?";
+        try (Connection connection = MyClass.createConnection();
+             PreparedStatement statement = connection.prepareStatement(query)) {
+            statement.setString(1, category);
+            int deletedAssignments = statement.executeUpdate();
+            loadCategories(null);
+            statusLabel.setText("Deleted category \"" + category + "\" (" + deletedAssignments
+                    + " design assignment(s) removed).");
+        } catch (SQLException error) {
+            LogUtils.logError(error);
+            JOptionPane.showMessageDialog(this, "Could not delete category: " + error.getMessage(),
                     "Category Error", JOptionPane.ERROR_MESSAGE);
         }
     }
