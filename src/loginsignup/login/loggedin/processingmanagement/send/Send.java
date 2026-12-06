@@ -7,6 +7,8 @@ import utils.DBStructure;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
 import java.awt.Dimension;
@@ -64,6 +66,7 @@ public class Send extends JFrame {
     private boolean sourceItemsReady;
     private String selectedPacketCustomer = "";
     private boolean saving;
+    private boolean updatingGodowns;
     private int packetPanelHeight = 200;
     private final Map<java.awt.Component, Boolean> enabledBeforeSave = new IdentityHashMap<>();
 
@@ -108,7 +111,11 @@ public class Send extends JFrame {
         });
         UtilityMethods.generateAndAddDates(dateComboBox,false);
         submitButton.addActionListener(event -> submitSend());
-        addPacketButton.addActionListener(event -> addPacket());
+        addPacketButton.addActionListener(event -> {
+            addPacket();
+            pushCurrentStateToJson();
+        });
+        dateComboBox.addActionListener(event -> pushCurrentStateToJson());
         configureSourceItemTable();
         javax.swing.Timer sourceSelectionDelay = new javax.swing.Timer(200, event -> loadSelectedSourceItems());
         sourceSelectionDelay.setRepeats(false);
@@ -117,6 +124,10 @@ public class Send extends JFrame {
             if ("Incoming transfers".equals(selectionComboBox.getSelectedItem())) {
                 sourceSelectionDelay.restart();
             }
+            if (!updatingGodowns) pushCurrentStateToJson();
+        });
+        sendTo.addActionListener(event -> {
+            if (!updatingGodowns) pushCurrentStateToJson();
         });
         setupInitialPacketPanel();
         loadPresetRemarks();
@@ -211,6 +222,7 @@ public class Send extends JFrame {
         }
         packetListPanel.revalidate();
         packetListPanel.repaint();
+        pushCurrentStateToJson();
     }
 
     private void setLotScrollSpeed(int speed) {
@@ -303,7 +315,10 @@ public class Send extends JFrame {
                 selectPacket(packet);
             }
         });
-        customerComboBox.addActionListener(event -> selectPacket(packet));
+        customerComboBox.addActionListener(event -> {
+            selectPacket(packet);
+            pushCurrentStateToJson();
+        });
 
         constraints.gridx = 0;
         constraints.gridy = 0;
@@ -345,6 +360,7 @@ public class Send extends JFrame {
         packetPanel.add(packetDetailsPanel, BorderLayout.NORTH);
         packet.itemTable = itemTable;
         packet.itemTableModel = itemTableModel;
+        itemTableModel.addTableModelListener(event -> pushCurrentStateToJson());
         installPacketSelection(packetPanel, packet);
         packetPanel.add(itemScrollPane, BorderLayout.CENTER);
         installPacketSelection(itemScrollPane, packet);
@@ -775,6 +791,58 @@ public class Send extends JFrame {
         return "Select Customer".equals(customerName) ? "" : customerName;
     }
 
+    /**
+     * Captures the editable Send window exactly as it is, including unfinished text values.
+     * This is deliberately separate from snapshotLot(), which validates data for final submission.
+     */
+    private LocalSendStorage.SendState generateSendState() {
+        GodownOption from = (GodownOption) sendFrom.getSelectedItem();
+        GodownOption to = (GodownOption) sendTo.getSelectedItem();
+        List<LocalSendStorage.PacketState> packets = new ArrayList<>();
+
+        for (PacketPanel packet : packetPanels) {
+            List<LocalSendStorage.ItemState> items = new ArrayList<>();
+            for (int row = 0; row < packet.itemTableModel.getRowCount(); row++) {
+                PacketItemSource source = row < packet.itemSources.size()
+                        ? packet.itemSources.get(row) : null;
+                items.add(new LocalSendStorage.ItemState(
+                        source == null ? null : source.designId,
+                        source == null ? null : source.orderSlipId,
+                        source == null ? null : source.orderSlipItemId,
+                        source == null ? null : source.parentSendItemId,
+                        text(packet.itemTableModel.getValueAt(row, 0)),
+                        text(packet.itemTableModel.getValueAt(row, 1)),
+                        text(packet.itemTableModel.getValueAt(row, 2))
+                ));
+            }
+            packets.add(new LocalSendStorage.PacketState(
+                    getCustomerName(packet),
+                    text(packet.remarkComboBox.getEditor().getItem()),
+                    items
+            ));
+        }
+
+        return new LocalSendStorage.SendState(
+                text(dateComboBox.getSelectedItem()),
+                from == null ? null : from.id,
+                to == null ? null : to.id,
+                packetPanels.indexOf(selectedPacket),
+                text(selectionComboBox.getSelectedItem()),
+                packets
+        );
+    }
+
+    /** Persists the current unfinished UI state; final submission still owns all MySQL writes. */
+    private void pushCurrentStateToJson() {
+        if (saving || MyClass.login == null) return;
+        String database = text(MyClass.login.getDatabase());
+        if (database.isEmpty()) return;
+        try {
+            LocalSendStorage.pushToJson(database, generateSendState());
+        } catch (java.io.IOException exception) {
+            utils.LogUtils.logError(exception);
+        }
+    }
 
     private void submitSend() {
         if (saving) return;
@@ -1160,11 +1228,16 @@ public class Send extends JFrame {
             protected void done() {
                 try {
                     List<GodownOption> godowns = get();
-                    sendFrom.removeAllItems();
-                    sendTo.removeAllItems();
-                    for (GodownOption godown : godowns) {
-                        sendFrom.addItem(godown);
-                        sendTo.addItem(godown);
+                    updatingGodowns = true;
+                    try {
+                        sendFrom.removeAllItems();
+                        sendTo.removeAllItems();
+                        for (GodownOption godown : godowns) {
+                            sendFrom.addItem(godown);
+                            sendTo.addItem(godown);
+                        }
+                    } finally {
+                        updatingGodowns = false;
                     }
                 } catch (Exception exception) {
                     utils.LogUtils.logError(exception);
@@ -1201,8 +1274,20 @@ public class Send extends JFrame {
                 savePresetRemark(comboBox, remark);
             } else {
                 comboBox.previousRemark = comboBox.getEditor().getItem();
+                pushCurrentStateToJson();
             }
         });
+        java.awt.Component editor = comboBox.getEditor().getEditorComponent();
+        if (editor instanceof javax.swing.text.JTextComponent textEditor) {
+            textEditor.getDocument().addDocumentListener(new DocumentListener() {
+                @Override public void insertUpdate(DocumentEvent event) { pushAfterRemarkChange(); }
+                @Override public void removeUpdate(DocumentEvent event) { pushAfterRemarkChange(); }
+                @Override public void changedUpdate(DocumentEvent event) { pushAfterRemarkChange(); }
+                private void pushAfterRemarkChange() {
+                    if (!comboBox.updating) pushCurrentStateToJson();
+                }
+            });
+        }
         return comboBox;
     }
 
