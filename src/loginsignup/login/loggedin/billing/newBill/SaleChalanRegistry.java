@@ -1,6 +1,7 @@
 package loginsignup.login.loggedin.billing.newBill;
 
 import mainpack.MyClass;
+import utils.CONSTANTS;
 import utils.DBStructure;
 
 import java.io.IOException;
@@ -29,6 +30,20 @@ public final class SaleChalanRegistry {
     public static RegisteredChalan registerPending(Connection connection, LocalSaleChalan.Draft draft)
             throws SQLException, IOException {
         return registerPending(connection, LocalSaleChalan.registryMetadata(draft));
+    }
+
+    /** Returns the sale bill number only when the registry BillID still points to a saved sale bill. */
+    public static int findSaleBillNumber(Connection connection, int billId) throws SQLException {
+        String query = "SELECT " + DBStructure.BILLS_BILL_NUMBER + " FROM " + DBStructure.BILLS_TABLE
+                + " WHERE " + DBStructure.BILLS_BILL_ID + "=? AND " + DBStructure.BILLS_BILL_TYPE + "=?";
+        try (PreparedStatement statement = connection.prepareStatement(query)) {
+            statement.setInt(1, billId);
+            statement.setString(2, CONSTANTS.SALE_ENUM);
+            try (ResultSet rows = statement.executeQuery()) {
+                if (!rows.next()) throw new SQLException("The registered sale bill " + billId + " no longer exists.");
+                return rows.getInt(1);
+            }
+        }
     }
 
     private static RegisteredChalan registerPending(Connection connection, LocalSaleChalan.RegistryMetadata metadata) throws SQLException {

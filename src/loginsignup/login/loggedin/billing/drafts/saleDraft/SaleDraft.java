@@ -4,6 +4,7 @@ import loginsignup.login.loggedin.billing.drafts.DraftScreen;
 import loginsignup.login.loggedin.billing.newBill.LocalSaleChalan;
 import loginsignup.login.loggedin.billing.newBill.NewBill;
 import loginsignup.login.loggedin.billing.newBill.SaleChalanRegistry;
+import loginsignup.login.loggedin.billing.newBill.SaleChalanSubmission;
 import mainpack.MyClass;
 import utils.UtilityMethods;
 
@@ -156,47 +157,65 @@ public class SaleDraft extends JFrame {
             @Override
             protected SyncResult doInBackground() throws Exception {
                 int synced = 0;
-                int alreadyRegistered = 0;
+                int reconciledSubmitted = 0;
+                int pending = 0;
                 int skipped = 0;
                 List<String> failures = new ArrayList<>();
-                List<LocalSaleChalan.Draft> pending = new ArrayList<>();
+                List<LocalSaleChalan.Draft> candidates = new ArrayList<>();
 
                 for (LocalSaleChalan.Draft draft : LocalSaleChalan.list(database, Path.of("drafts"))) {
-                    if (!"PENDING_SUBMISSION".equals(draft.status())) {
+                    if (!"PENDING_SUBMISSION".equals(draft.status())
+                            && !"VERIFICATION_REQUIRED".equals(draft.status())) {
                         skipped++;
                         continue;
                     }
-                    if ("LOCAL_ONLY".equals(draft.registryStatus())) {
-                        try {
-                            pending.add(LocalSaleChalan.prepareForRegistry(database, draft.number(), Path.of("drafts")));
-                        } catch (Exception error) {
-                            failures.add("Chalan " + draft.number() + ": " + error.getMessage());
-                        }
-                    } else {
-                        alreadyRegistered++;
-                    }
+                    candidates.add(draft);
                 }
 
-                if (!pending.isEmpty()) {
+                if (!candidates.isEmpty()) {
                     try (Connection connection = MyClass.createConnectionSilently()) {
                         connection.setCatalog(database);
                         if (!database.equals(connection.getCatalog())) throw new java.sql.SQLException("Could not select the chalan database.");
-                        for (LocalSaleChalan.Draft draft : pending) {
+                        for (LocalSaleChalan.Draft candidate : candidates) {
                             try {
-                                SaleChalanRegistry.RegisteredChalan registered = SaleChalanRegistry.registerPending(connection, draft);
-                                LocalSaleChalan.markRegistered(database, draft.number(), Path.of("drafts"),
-                                        registered.chalanId(), registered.status());
-                                synced++;
+                                // Do not change any local file until the central database can be read.
+                                LocalSaleChalan.Draft draft = LocalSaleChalan.prepareForRegistry(
+                                        database, candidate.number(), Path.of("drafts"));
+                                SaleChalanSubmission.RegistryChalan registry = SaleChalanSubmission.findRegistry(connection, draft);
+                                if (registry == null) {
+                                    SaleChalanRegistry.RegisteredChalan registered = SaleChalanRegistry.registerPending(connection, draft);
+                                    LocalSaleChalan.markRegistered(database, draft.number(), Path.of("drafts"),
+                                            registered.chalanId(), registered.status());
+                                    if ("VERIFICATION_REQUIRED".equals(draft.status()))
+                                        LocalSaleChalan.markPendingAfterVerification(database, draft.number(), Path.of("drafts"));
+                                    synced++;
+                                } else if ("SUBMITTED".equals(registry.status()) && registry.billId() != null) {
+                                    int billNumber = SaleChalanRegistry.findSaleBillNumber(connection, registry.billId());
+                                    LocalSaleChalan.markRegistered(database, draft.number(), Path.of("drafts"),
+                                            registry.chalanId(), registry.status());
+                                    LocalSaleChalan.markSubmitted(database, draft.number(), Path.of("drafts"),
+                                            registry.chalanId(), registry.billId(), billNumber, draft.snapshot());
+                                    reconciledSubmitted++;
+                                } else if ("PENDING_BILL".equals(registry.status()) && registry.billId() == null) {
+                                    LocalSaleChalan.markRegistered(database, draft.number(), Path.of("drafts"),
+                                            registry.chalanId(), registry.status());
+                                    if ("VERIFICATION_REQUIRED".equals(draft.status()))
+                                        LocalSaleChalan.markPendingAfterVerification(database, draft.number(), Path.of("drafts"));
+                                    pending++;
+                                } else {
+                                    failures.add("Chalan " + draft.number() + ": registry status " + registry.status()
+                                            + " has bill ID " + registry.billId() + "; it was left unchanged.");
+                                }
                             } catch (Exception error) {
-                                failures.add("Chalan " + draft.number() + ": " + error.getMessage());
+                                failures.add("Chalan " + candidate.number() + ": " + error.getMessage());
                             }
                         }
                     } catch (Exception error) {
-                        for (LocalSaleChalan.Draft draft : pending)
+                        for (LocalSaleChalan.Draft draft : candidates)
                             failures.add("Chalan " + draft.number() + ": " + error.getMessage());
                     }
                 }
-                return new SyncResult(synced, alreadyRegistered, skipped, failures);
+                return new SyncResult(synced, reconciledSubmitted, pending, skipped, failures);
             }
 
             @Override
@@ -205,8 +224,10 @@ public class SaleDraft extends JFrame {
                 try {
                     SyncResult result = get();
                     refreshDrafts();
-                    String message = "Synced: " + result.synced + "\nAlready registered: " + result.alreadyRegistered
-                            + "\nSkipped final/verification chalans: " + result.skipped;
+                    String message = "Registered locally saved chalans: " + result.synced
+                            + "\nReconciled as submitted: " + result.reconciledSubmitted
+                            + "\nStill pending submission: " + result.pending
+                            + "\nSkipped final chalans: " + result.skipped;
                     if (!result.failures.isEmpty()) message += "\nFailed: " + result.failures.size() + "\n"
                             + String.join("\n", result.failures);
                     JOptionPane.showMessageDialog(SaleDraft.this, message, "Local chalan sync",
@@ -235,5 +256,6 @@ public class SaleDraft extends JFrame {
         @Override public String toString() { return label; }
     }
 
-    private record SyncResult(int synced, int alreadyRegistered, int skipped, List<String> failures) { }
+    private record SyncResult(int synced, int reconciledSubmitted, int pending, int skipped,
+                              List<String> failures) { }
 }

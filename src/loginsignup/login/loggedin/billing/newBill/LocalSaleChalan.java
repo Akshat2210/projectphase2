@@ -109,6 +109,7 @@ public final class LocalSaleChalan {
         document.put("registryStatus", "SUBMITTED");
         document.put("status", "SUBMITTED");
         document.put("requiresReservationRevalidation", false);
+        document.remove("failureMessage");
         document.put("updatedAt", ZonedDateTime.now(ZoneId.of("Asia/Kolkata")).toString());
         writeAtomically(directory(database, draftsFolder).resolve(number + ".json"), json(document, 0) + "\n", true);
     }
@@ -128,6 +129,20 @@ public final class LocalSaleChalan {
         Draft draft = read(database, number, draftsFolder);
         draft.document().put("status", "VERIFICATION_REQUIRED");
         draft.document().put("failureMessage", message);
+        writeAtomically(directory(database, draftsFolder).resolve(number + ".json"), json(draft.document(), 0) + "\n", true);
+    }
+
+    /** A successful registry check proved that no bill was committed for this chalan, so it may be submitted again. */
+    public static synchronized void markPendingAfterVerification(String database, long number, Path draftsFolder)
+            throws IOException {
+        Draft draft = read(database, number, draftsFolder);
+        if ("SUBMITTED".equals(draft.status()))
+            throw new IOException("A submitted chalan cannot be returned to pending.");
+        draft.document().put("status", "PENDING_SUBMISSION");
+        draft.document().put("registryStatus", "PENDING_BILL");
+        draft.document().put("requiresReservationRevalidation", true);
+        draft.document().remove("failureMessage");
+        draft.document().put("updatedAt", ZonedDateTime.now(ZoneId.of("Asia/Kolkata")).toString());
         writeAtomically(directory(database, draftsFolder).resolve(number + ".json"), json(draft.document(), 0) + "\n", true);
     }
 
