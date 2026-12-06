@@ -97,6 +97,7 @@ public class Send extends JFrame {
                         "Go back? Any unsaved packet entries will be lost.",
                         "Confirm going back", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
                 if (answer != JOptionPane.YES_OPTION) return;
+                pushCurrentStateToJson();
                 dispose();
                 processingManagementScreen.setVisible(true);
             }
@@ -962,6 +963,7 @@ public class Send extends JFrame {
                     "Check send entries", JOptionPane.WARNING_MESSAGE);
             return;
         }
+        pushCurrentStateToJson();
         final String database = MyClass.login.getDatabase(); // Capture the login's database before starting the worker.
         final String from = String.valueOf(sendFrom.getSelectedItem());
         final String to = String.valueOf(sendTo.getSelectedItem());
@@ -1383,7 +1385,7 @@ public class Send extends JFrame {
                 savePresetRemark(comboBox, remark);
             } else {
                 comboBox.previousRemark = comboBox.getEditor().getItem();
-                pushCurrentStateToJson();
+                scheduleRemarkStateSave(comboBox);
             }
         });
         java.awt.Component editor = comboBox.getEditor().getEditorComponent();
@@ -1393,11 +1395,19 @@ public class Send extends JFrame {
                 @Override public void removeUpdate(DocumentEvent event) { pushAfterRemarkChange(); }
                 @Override public void changedUpdate(DocumentEvent event) { pushAfterRemarkChange(); }
                 private void pushAfterRemarkChange() {
-                    if (!comboBox.updating) pushCurrentStateToJson();
+                    if (!comboBox.updating) scheduleRemarkStateSave(comboBox);
                 }
             });
         }
         return comboBox;
+    }
+
+    private void scheduleRemarkStateSave(RemarkComboBox comboBox) {
+        if (comboBox.stateSaveTimer == null) {
+            comboBox.stateSaveTimer = new javax.swing.Timer(300, event -> pushCurrentStateToJson());
+            comboBox.stateSaveTimer.setRepeats(false);
+        }
+        comboBox.stateSaveTimer.restart();
     }
 
     private void refreshRemarkOptions(RemarkComboBox comboBox, Object value) {
@@ -1496,6 +1506,7 @@ public class Send extends JFrame {
     private static final class RemarkComboBox extends JComboBox<Object> {
         private boolean updating;
         private Object previousRemark = "";
+        private javax.swing.Timer stateSaveTimer;
     }
 
     private static final class PacketPanel {
