@@ -109,6 +109,14 @@
           <text value="Delete"/>
         </properties>
       </component>
+      <component id="sendProcess" class="javax.swing.JButton" binding="sendToProcessButton" default-binding="true">
+        <constraints>
+          <grid row="2" column="3" row-span="1" col-span="1" vsize-policy="0" hsize-policy="3" anchor="0" fill="1" indent="0" use-parent-layout="false"/>
+        </constraints>
+        <properties>
+          <text value="Send to Process"/>
+        </properties>
+      </component>
       <component id="195cb" class="javax.swing.JLabel" binding="dateLabel">
         <constraints>
           <grid row="2" column="2" row-span="1" col-span="1" vsize-policy="0" hsize-policy="0" anchor="8" fill="0" indent="0" use-parent-layout="false"/>
