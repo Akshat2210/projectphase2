@@ -67,6 +67,10 @@ public class Send extends JFrame {
     private String selectedPacketCustomer = "";
     private boolean saving;
     private boolean updatingGodowns;
+    private boolean restoringLocalState;
+    private boolean restoreAttempted;
+    private boolean localStateReady;
+    private String restoredSourceSelection = "";
     private int packetPanelHeight = 200;
     private final Map<java.awt.Component, Boolean> enabledBeforeSave = new IdentityHashMap<>();
 
@@ -432,6 +436,15 @@ public class Send extends JFrame {
                         return;
                     }
                     selectionComboBox.setModel(get());
+                    if (!restoredSourceSelection.isEmpty()) {
+                        for (int index = 0; index < selectionComboBox.getItemCount(); index++) {
+                            if (restoredSourceSelection.equals(selectionComboBox.getItemAt(index))) {
+                                selectionComboBox.setSelectedIndex(index);
+                                break;
+                            }
+                        }
+                        restoredSourceSelection = "";
+                    }
                     loadSelectedSourceItems();
                 } catch (Exception exception) {
                     utils.LogUtils.logError(exception);
@@ -834,7 +847,7 @@ public class Send extends JFrame {
 
     /** Persists the current unfinished UI state; final submission still owns all MySQL writes. */
     private void pushCurrentStateToJson() {
-        if (saving || MyClass.login == null) return;
+        if (!localStateReady || saving || restoringLocalState || MyClass.login == null) return;
         String database = text(MyClass.login.getDatabase());
         if (database.isEmpty()) return;
         try {
@@ -842,6 +855,100 @@ public class Send extends JFrame {
         } catch (java.io.IOException exception) {
             utils.LogUtils.logError(exception);
         }
+    }
+
+    /** Rebuilds the editable Send window from its one local recovery file, if present. */
+    private void restoreSendState() {
+        if (restoreAttempted || MyClass.login == null) return;
+        restoreAttempted = true;
+        String database = text(MyClass.login.getDatabase());
+        if (database.isEmpty()) {
+            localStateReady = true;
+            return;
+        }
+
+        final LocalSendStorage.SendState state;
+        try {
+            state = LocalSendStorage.readFromJson(database);
+        } catch (java.io.IOException exception) {
+            utils.LogUtils.logError(exception);
+            JOptionPane.showMessageDialog(this,
+                    "Could not restore the saved Send state. The local file has been left unchanged.\n"
+                            + exception.getMessage(),
+                    "Saved Send not restored", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+        if (state == null) {
+            localStateReady = true;
+            return;
+        }
+
+        restoringLocalState = true;
+        try {
+            dateComboBox.setSelectedItem(state.dateText());
+            selectRestoredGodown(sendFrom, state.sendFromGodownId());
+            selectRestoredGodown(sendTo, state.sendToGodownId());
+
+            packetListPanel.removeAll();
+            packetPanels.clear();
+            packetItemScrollPanes.clear();
+            remarkComboBoxes.clear();
+            selectedPacket = null;
+            selectedPacketCustomer = "";
+            for (LocalSendStorage.PacketState packetState : state.packets()) {
+                PacketPanel packet = buildPacketPanel(packetPanels.size() + 1);
+                packetListPanel.add(packet.panel);
+                selectRestoredCustomer(packet.customerComboBox, packetState.customerName());
+                packet.remarkComboBox.getEditor().setItem(packetState.remark());
+                for (LocalSendStorage.ItemState item : packetState.items()) {
+                    packet.itemSources.add(new PacketItemSource(item.designId(), item.orderSlipId(),
+                            item.orderSlipItemId(), item.parentSendItemId()));
+                    packet.itemTableModel.addRow(new Object[]{item.itemName(), item.quantityText(), item.remark()});
+                    if (item.orderSlipItemId() != null) packet.customerComboBox.setEnabled(false);
+                }
+            }
+            if (packetPanels.isEmpty()) {
+                PacketPanel packet = buildPacketPanel(1);
+                packetListPanel.add(packet.panel);
+            }
+            int selectedIndex = Math.max(0, Math.min(state.selectedPacketIndex(), packetPanels.size() - 1));
+            restoredSourceSelection = text(state.selectedSource());
+            setPanelHeight(packetPanelHeight);
+            selectPacket(packetPanels.get(selectedIndex));
+            packetListPanel.revalidate();
+            packetListPanel.repaint();
+        } finally {
+            restoringLocalState = false;
+            localStateReady = true;
+        }
+    }
+
+    private void selectRestoredGodown(JComboBox<GodownOption> comboBox, Integer savedGodownId) {
+        if (savedGodownId == null) {
+            comboBox.setSelectedIndex(-1);
+            return;
+        }
+        for (int index = 0; index < comboBox.getItemCount(); index++) {
+            GodownOption option = comboBox.getItemAt(index);
+            if (option.id == savedGodownId) {
+                comboBox.setSelectedIndex(index);
+                return;
+            }
+        }
+        comboBox.setSelectedIndex(-1);
+    }
+
+    private void selectRestoredCustomer(JComboBox<String> comboBox, String customer) {
+        String savedCustomer = text(customer);
+        if (savedCustomer.isEmpty()) return;
+        for (int index = 0; index < comboBox.getItemCount(); index++) {
+            if (savedCustomer.equals(comboBox.getItemAt(index))) {
+                comboBox.setSelectedIndex(index);
+                return;
+            }
+        }
+        comboBox.addItem(savedCustomer);
+        comboBox.setSelectedItem(savedCustomer);
     }
 
     private void submitSend() {
@@ -1239,12 +1346,14 @@ public class Send extends JFrame {
                     } finally {
                         updatingGodowns = false;
                     }
+                    restoreSendState();
                 } catch (Exception exception) {
                     utils.LogUtils.logError(exception);
                     JOptionPane.showMessageDialog(Send.this,
                             "Could not load godowns: " + exception.getMessage(),
                             "Godowns unavailable",
                             JOptionPane.ERROR_MESSAGE);
+                    restoreSendState();
                 }
             }
         }.execute();
