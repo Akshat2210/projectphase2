@@ -77,6 +77,11 @@ public class DBStructure {
     public static final String INVENTORY_SELL_PRICE = "sellPrice";
     public static final String INVENTORY_SUPPLIER_NAME = "SupplierName";
 
+    // ====================== inventory_category ======================
+    public static final String INVENTORY_CATEGORY_TABLE = "inventory_category";
+    public static final String INVENTORY_CATEGORY_DESIGN_ID = "design_id";
+    public static final String INVENTORY_CATEGORY_NAME = "category_name";
+
     // ====================== order_slips ======================
     public static final String ORDER_SLIPS_TABLE = "order_slips";
     public static final String ORDER_SLIPS_SLIP_TYPE = "slip_type";

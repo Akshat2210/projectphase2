@@ -38,6 +38,7 @@ public class SearchResultWindow extends JFrame {
     private JLabel cutomerName;
     private JLabel panaTypeLabel;
     private JComboBox<String> selectionComboBox;
+    private JComboBox<String> categoryComboBox;
     int orderSlipID;
 
     public DefaultTableModel getTableModel() {
@@ -74,15 +75,25 @@ public class SearchResultWindow extends JFrame {
             String selection = UtilityMethods.parseString((selectionComboBox.getSelectedItem()));
             if (selection.equals("Inventory")) {
                 mode="inventory";
+                categoryComboBox.setVisible(true);
+                loadInventoryCategories();
                 fetchInventory((DefaultTableModel) dataTable.getModel());
             } else {
                 mode="orderslip";
+                categoryComboBox.setVisible(false);
                 SearchResultWindow.this.orderSlipID = UtilityMethods.parseInt(selectionComboBox.getSelectedItem());
                 fetchOrderSlip((DefaultTableModel) dataTable.getModel());
             }
+            panel1.revalidate();
+            panel1.repaint();
         });
         selectionDelay.setRepeats(false);
         selectionComboBox.addActionListener(e -> selectionDelay.restart());
+        categoryComboBox.addActionListener(e -> {
+            if ("inventory".equals(mode) && categoryComboBox.isVisible()) {
+                fetchInventory((DefaultTableModel) dataTable.getModel());
+            }
+        });
         backButton.addActionListener(e -> {
             parent.setExtendedState(JFrame.MAXIMIZED_BOTH);
             parent.getBackButton().setEnabled(true);
@@ -104,14 +115,18 @@ public class SearchResultWindow extends JFrame {
     private void fetchInventory(DefaultTableModel model) {
         model.setRowCount(0);
 
+        String category = selectedCategory();
         String query = "SELECT "
-                + DBStructure.INVENTORY_DESIGN_ID + ", "
-                + DBStructure.INVENTORY_ITEM_NAME + ", "
-                + DBStructure.INVENTORY_TOTAL_QUANTITY + ", "
-                + DBStructure.INVENTORY_SELL_PRICE + ", "
-                + DBStructure.INVENTORY_BUY_PRICE
-                + " FROM " + DBStructure.INVENTORY_TABLE
-                + " ORDER BY " + DBStructure.INVENTORY_DESIGN_ID;
+                + "i." + DBStructure.INVENTORY_DESIGN_ID + ", "
+                + "i." + DBStructure.INVENTORY_ITEM_NAME + ", "
+                + "i." + DBStructure.INVENTORY_TOTAL_QUANTITY + ", "
+                + "i." + DBStructure.INVENTORY_SELL_PRICE + ", "
+                + "i." + DBStructure.INVENTORY_BUY_PRICE
+                + " FROM " + DBStructure.INVENTORY_TABLE + " i"
+                + (category == null ? "" : " INNER JOIN " + DBStructure.INVENTORY_CATEGORY_TABLE
+                + " ic ON ic." + DBStructure.INVENTORY_CATEGORY_DESIGN_ID + "=i."
+                + DBStructure.INVENTORY_DESIGN_ID + " WHERE ic." + DBStructure.INVENTORY_CATEGORY_NAME + "=?")
+                + " ORDER BY i." + DBStructure.INVENTORY_DESIGN_ID;
 
         // Design ID -> quantity already selected directly from inventory in this bill.
         HashMap<String, Integer> alreadyAddedToBill = new HashMap<>();
@@ -151,9 +166,10 @@ public class SearchResultWindow extends JFrame {
 
         try (
                 Connection con = MyClass.createConnection();
-                PreparedStatement statement = con.prepareStatement(query);
-                ResultSet resultSet = statement.executeQuery()
+                PreparedStatement statement = con.prepareStatement(query)
         ) {
+            if (category != null) statement.setString(1, category);
+            try (ResultSet resultSet = statement.executeQuery()) {
             while (resultSet.next()) {
                 String designId = utils.TextNormalization.trimNullable(resultSet.getString(DBStructure.INVENTORY_DESIGN_ID));
                 designId = designId == null ? "" : designId.trim();
@@ -184,6 +200,7 @@ public class SearchResultWindow extends JFrame {
                 );
                 model.setValueAt("", row, 6);
             }
+            }
         } catch (SQLException exception) {
             utils.LogUtils.logError(exception);
             JOptionPane.showMessageDialog(
@@ -193,6 +210,34 @@ public class SearchResultWindow extends JFrame {
                     JOptionPane.ERROR_MESSAGE
             );
         }
+    }
+
+    private void loadInventoryCategories() {
+        Object previous = categoryComboBox.getSelectedItem();
+        DefaultComboBoxModel<String> model = new DefaultComboBoxModel<>();
+        model.addElement("All Categories");
+        String query = "SELECT DISTINCT " + DBStructure.INVENTORY_CATEGORY_NAME + " FROM "
+                + DBStructure.INVENTORY_CATEGORY_TABLE + " ORDER BY " + DBStructure.INVENTORY_CATEGORY_NAME;
+        try (Connection connection = MyClass.createConnection();
+             PreparedStatement statement = connection.prepareStatement(query);
+             ResultSet rows = statement.executeQuery()) {
+            while (rows.next()) {
+                String category = utils.TextNormalization.trimToEmpty(rows.getString(1));
+                if (!category.isEmpty()) model.addElement(category);
+            }
+            categoryComboBox.setModel(model);
+            if (previous != null) categoryComboBox.setSelectedItem(previous);
+        } catch (SQLException exception) {
+            utils.LogUtils.logError(exception);
+            JOptionPane.showMessageDialog(this, "Could not load inventory categories: " + exception.getMessage(),
+                    "Category Error", JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private String selectedCategory() {
+        String category = utils.TextNormalization.trimToEmpty(categoryComboBox.getSelectedItem() == null
+                ? "" : categoryComboBox.getSelectedItem().toString());
+        return category.isEmpty() || "All Categories".equals(category) ? null : category;
     }
 
     public void refreshResults() {
@@ -361,6 +406,8 @@ public class SearchResultWindow extends JFrame {
                 }
             }
         });
+        loadInventoryCategories();
+        categoryComboBox.setVisible(true);
         fetchInventory(model);
 
         pack();

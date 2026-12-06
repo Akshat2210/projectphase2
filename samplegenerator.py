@@ -25,7 +25,7 @@ ROOT = Path(__file__).resolve().parent
 # Keep this in foreign-key creation order.  The generator reads every one of
 # these definitions from src/resources/structure.sql, so its output always
 # creates and protects the complete current application schema.
-TABLES = ("ordertype", "order_slip_number_counters", "customers", "inventory", "godowns", "godownstock", "users",
+TABLES = ("ordertype", "order_slip_number_counters", "customers", "inventory", "inventory_category", "godowns", "godownstock", "users",
           "quickremarks", "order_slips_main", "order_slips", "bills", "billdetails",
           "chalanBillConnectionTable",
           "transactions", "journalentry", "otherdetail", "send_lots", "send_packets",
@@ -35,6 +35,9 @@ NAMES = ("Aarav Jewellers", "Bhavya Ornaments", "Chirag Jewellery", "Diya Creati
          "Esha Jewels", "Gopal Ornaments", "Hari Jewellery", "Ishaan Creations",
          "Jaya Jewels", "Kiran Ornaments")
 ITEMS = ("Rani Har", "Ring", "Jhumki", "Patli Chain", "Mini Pandal")
+CATEGORY_SETS = (("Necklace", "Traditional"), ("Ring", "Daily Wear"),
+                 ("Earrings", "Traditional"), ("Chain", "Daily Wear"),
+                 ("Pendant", "Traditional"))
 ZERO = Decimal("0.00")
 
 
@@ -117,6 +120,8 @@ class Sample:
                 self.stock[design] = self.add("inventory", DESIGNID=design, TotalQuantity=0,
                     itemname=ITEMS[k], price=300 + 50 * k, openingstock=0,
                     sellPrice=round((300 + 50 * k) * 1.15), SupplierName=None)
+                for category in CATEGORY_SETS[k]:
+                    self.add("inventory_category", design_id=design, category_name=category)
             # Each event is an actual application submission, sorted by date and time.
             counts = dict(sales=self.rng.randint(26, 40), purchases=self.rng.randint(6, 10),
                           transactions=self.rng.randint(81, 120), direct=self.rng.randint(41, 65))
@@ -378,6 +383,13 @@ class Sample:
             else:
                 raise ValueError("Unexpected sample chalan status")
         require(submitted_chalans and pending_chalans, "Missing submitted or pending chalan coverage")
+        category_pairs = {(row["design_id"], row["category_name"])
+                          for row in self.rows["inventory_category"]}
+        require(len(category_pairs) == len(self.rows["inventory_category"]), "Duplicate inventory category mapping")
+        require({row["design_id"] for row in self.rows["inventory_category"]} == set(self.stock),
+                "Every generated inventory design needs a category")
+        require(all(row["design_id"] in self.stock and row["category_name"].strip()
+                    for row in self.rows["inventory_category"]), "Invalid inventory category mapping")
         for slip_type in TYPES:
             numbers = sorted(r["slip_number"] for r in self.rows["order_slips_main"]
                              if r["slip_type"] == slip_type)

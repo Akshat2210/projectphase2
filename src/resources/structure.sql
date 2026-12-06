@@ -134,6 +134,23 @@ CREATE TABLE `inventory` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
+-- Table structure for table `inventory_category`
+-- A design can appear in more than one category.
+--
+
+DROP TABLE IF EXISTS `inventory_category`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `inventory_category` (
+  `design_id` varchar(50) NOT NULL,
+  `category_name` varchar(100) NOT NULL,
+  PRIMARY KEY (`design_id`,`category_name`),
+  KEY `idx_inventory_category_name` (`category_name`,`design_id`),
+  CONSTRAINT `fk_inventory_category_design` FOREIGN KEY (`design_id`) REFERENCES `inventory` (`DESIGNID`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
 -- Table structure for table `order_slips`
 --
 
