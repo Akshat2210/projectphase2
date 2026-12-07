@@ -82,10 +82,10 @@ public class TransactionActions {
                     PreparedStatement journalEntryStatement = con.prepareStatement(journalEntryQuery);
             ) {
                 con.setAutoCommit(false);
-                transactionStatement.setString(1, utils.TextNormalization.trimNullable(request.customerName));
-                transactionStatement.setBigDecimal(2, request.signedAmount);
-                transactionStatement.setDate(3, Date.valueOf(request.date));
-                transactionStatement.setString(4, utils.TextNormalization.stripTrailingNullable(request.remark));
+                transactionStatement.setString(1, utils.TextNormalization.trimNullable(request.customerName()));
+                transactionStatement.setBigDecimal(2, request.signedAmount());
+                transactionStatement.setDate(3, Date.valueOf(request.date()));
+                transactionStatement.setString(4, utils.TextNormalization.stripTrailingNullable(request.remark()));
                 transactionStatement.executeUpdate();
 
                 int transactionId;
@@ -96,32 +96,32 @@ public class TransactionActions {
                     transactionId = generatedKeys.getInt(1);
                 }
 
-                customerStatement.setBigDecimal(1, request.signedAmount);
-                customerStatement.setString(2, utils.TextNormalization.trimNullable(request.customerName));
+                customerStatement.setBigDecimal(1, request.signedAmount());
+                customerStatement.setString(2, utils.TextNormalization.trimNullable(request.customerName()));
                 if (customerStatement.executeUpdate() != 1) {
                     throw new SQLException("Could not update the selected party's balance.");
                 }
 
-                BigDecimal journalAmount = request.signedAmount.abs();
+                BigDecimal journalAmount = request.signedAmount().abs();
 
                 // The party account is credited for cash received and debited for cash paid.
                 journalEntryStatement.setString(1, "payments");
-                journalEntryStatement.setDate(2, Date.valueOf(request.date));
-                journalEntryStatement.setString(3, utils.TextNormalization.trimNullable(request.customerName));
+                journalEntryStatement.setDate(2, Date.valueOf(request.date()));
+                journalEntryStatement.setString(3, utils.TextNormalization.trimNullable(request.customerName()));
                 journalEntryStatement.setNull(4, Types.INTEGER);
                 journalEntryStatement.setInt(5, transactionId);
-                journalEntryStatement.setBigDecimal(6, request.signedAmount.signum()>0 ? journalAmount : BigDecimal.ZERO);
-                journalEntryStatement.setBigDecimal(7, request.signedAmount.signum()<0 ? journalAmount : BigDecimal.ZERO);
+                journalEntryStatement.setBigDecimal(6, request.signedAmount().signum()>0 ? journalAmount : BigDecimal.ZERO);
+                journalEntryStatement.setBigDecimal(7, request.signedAmount().signum()<0 ? journalAmount : BigDecimal.ZERO);
                 journalEntryStatement.addBatch();
 
                 // Cash is debited for money received and credited for money paid out.
                 journalEntryStatement.setString(1, "payments");
-                journalEntryStatement.setDate(2, Date.valueOf(request.date));
+                journalEntryStatement.setDate(2, Date.valueOf(request.date()));
                 journalEntryStatement.setString(3, "Cash");
                 journalEntryStatement.setNull(4, Types.INTEGER);
                 journalEntryStatement.setInt(5, transactionId);
-                journalEntryStatement.setBigDecimal(6, request.signedAmount.signum()>0 ? journalAmount : BigDecimal.ZERO);
-                journalEntryStatement.setBigDecimal(7,request.signedAmount.signum()<0 ? journalAmount : BigDecimal.ZERO);
+                journalEntryStatement.setBigDecimal(6, request.signedAmount().signum()>0 ? journalAmount : BigDecimal.ZERO);
+                journalEntryStatement.setBigDecimal(7,request.signedAmount().signum()<0 ? journalAmount : BigDecimal.ZERO);
                 journalEntryStatement.addBatch();
 
                 journalEntryStatement.executeBatch();
