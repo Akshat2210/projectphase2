@@ -4,19 +4,18 @@ import customexceptions.InvalidDataException;
 import customexceptions.UncertainStateException;
 import mainpack.MyClass;
 
-import javax.swing.*;
-import javax.swing.table.DefaultTableModel;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.*;
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Vector;
+import java.util.List;
 
 public class TransactionActions {
-    public static Vector<Vector<Object>> fetchData(LocalDate date) throws SQLException {
-        Vector<Vector<Object>> data = new Vector<>();
+    public record TransactionRow(int id, LocalDate date, String party, BigDecimal signedAmount) { }
+
+    public static List<TransactionRow> fetchTransactions(LocalDate date) throws SQLException {
+        List<TransactionRow> data = new ArrayList<>();
         String query = "SELECT transaction_id, date, customer_name, amount FROM transactions WHERE date = ?";
         try (Connection con = MyClass.createConnection(); PreparedStatement stmt = con.prepareStatement(query);) {
             stmt.setDate(1, Date.valueOf(date));  // Convert LocalDate to java.sql.Date
@@ -27,16 +26,7 @@ public class TransactionActions {
                     String party = utils.TextNormalization.trimNullable(rs.getString("customer_name"));
                     BigDecimal amount = rs.getBigDecimal("amount");
                     if (amount == null) amount = BigDecimal.ZERO;
-
-                    // Depending on whether it's incoming or outgoing
-                    Object[] row = new Object[]{
-                            id,
-                            sqlDate.toLocalDate(),  // back to LocalDate if needed
-                            party,
-                            amount.signum() >= 0 ? amount : null,
-                            amount.signum() < 0 ? amount.negate() : null
-                    };
-                    data.add(new Vector<>(Arrays.asList(row)));
+                    data.add(new TransactionRow(id, sqlDate.toLocalDate(), party, amount));
                 }
                 return data;
             }
@@ -85,18 +75,17 @@ public class TransactionActions {
 
     }
 
-    public static DefaultComboBoxModel<String> fetchCustomerComboBoxModel() throws SQLException {
-        DefaultComboBoxModel<String> comboBoxModel = new DefaultComboBoxModel<>();
+    public static List<String> fetchCustomerNames() throws SQLException {
+        List<String> customerNames = new ArrayList<>();
         String Query = "Select customer_name from  customers;";
-        comboBoxModel.addElement("Select Customer");
 
         try (Connection con = MyClass.createConnection(); Statement stmt = con.createStatement()) {
             try (ResultSet rs = stmt.executeQuery(Query);) {
                 while (rs.next()) {
-                    comboBoxModel.addElement(utils.TextNormalization.trimNullable(rs.getString(1)));
+                    customerNames.add(utils.TextNormalization.trimNullable(rs.getString(1)));
                 }
             }
-            return comboBoxModel;
+            return customerNames;
         }
 
 

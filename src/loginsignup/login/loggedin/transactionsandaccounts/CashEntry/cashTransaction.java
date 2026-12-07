@@ -19,6 +19,7 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 import java.util.Date;
+import java.util.List;
 import java.util.Random;
 import java.util.Vector;
 
@@ -209,7 +210,12 @@ public class cashTransaction extends JFrame {
             }
         });
         try {
-            partyNameComboBox.setModel(TransactionActions.fetchCustomerComboBoxModel());
+            DefaultComboBoxModel<String> customerModel = new DefaultComboBoxModel<>();
+            customerModel.addElement("Select Customer");
+            for (String customerName : TransactionActions.fetchCustomerNames()) {
+                customerModel.addElement(customerName);
+            }
+            partyNameComboBox.setModel(customerModel);
         } catch (SQLException e) {
             LogUtils.logError(e);
             JOptionPane.showMessageDialog(cashTransaction.this, "coulnd't fetch customer list");
@@ -234,12 +240,27 @@ public class cashTransaction extends JFrame {
             return;
         }
         try {
-            Vector<Vector<Object>> data = TransactionActions.fetchData(getDate());
-            addedTransactions.setTableModel(new DefaultTableModel(data, columnNames));
+            List<TransactionActions.TransactionRow> rows = TransactionActions.fetchTransactions(getDate());
+            addedTransactions.setTableModel(createTransactionTableModel(rows));
         } catch (SQLException e) {
             LogUtils.logError(e);
             JOptionPane.showMessageDialog(cashTransaction.this, e.getMessage());
         }
+    }
+
+    private DefaultTableModel createTransactionTableModel(List<TransactionActions.TransactionRow> rows) {
+        Vector<Vector<Object>> data = new Vector<>();
+        for (TransactionActions.TransactionRow row : rows) {
+            BigDecimal amount = row.signedAmount();
+            data.add(new Vector<>(Arrays.asList(
+                    row.id(),
+                    row.date(),
+                    row.party(),
+                    amount.signum() >= 0 ? amount : null,
+                    amount.signum() < 0 ? amount.negate() : null
+            )));
+        }
+        return new DefaultTableModel(data, columnNames);
     }
 
     public void init() {
