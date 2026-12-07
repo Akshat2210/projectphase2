@@ -111,6 +111,11 @@ public class LocalSendStorage {
         );
     }
 
+    /** Removes the local recovery copy after the corresponding Send has been confirmed. */
+    public static synchronized void clearLocalSendState(String database) throws IOException {
+        Files.deleteIfExists(storageFile(database));
+    }
+
     private static Path storageFile(String database) throws IOException {
         if (database == null || database.isBlank() || database.equals(".") || database.equals("..")
                 || database.matches(".*[<>:\"/\\\\|?*\\p{Cntrl}].*") || database.endsWith(" ")

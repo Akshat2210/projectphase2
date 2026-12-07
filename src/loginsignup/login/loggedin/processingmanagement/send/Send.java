@@ -995,6 +995,14 @@ public class Send extends JFrame {
             protected void done() {
                 try {
                     SubmissionResult result = get();
+                    String localStateWarning = "";
+                    try {
+                        LocalSendStorage.clearLocalSendState(database);
+                    } catch (java.io.IOException clearFailure) {
+                        utils.LogUtils.logError(clearFailure);
+                        localStateWarning = "\n\nImportant: the Send is saved, but its local recovery copy could not be cleared."
+                                + "\nDo not submit this Send again.\n" + clearFailure.getMessage();
+                    }
                     String message = "Send saved successfully.\nLot number: " + result.lotId
                             + "\nPackets: " + draft.packets.size();
                     if (result.pdfError == null) {
@@ -1004,9 +1012,10 @@ public class Send extends JFrame {
                                 + result.pdfError.getMessage()
                                 + "\nDo not submit this lot again; its database records already exist.";
                     }
+                    message += localStateWarning;
                     JOptionPane.showMessageDialog(Send.this, message,
-                            result.pdfError == null ? "Send and PDF saved" : "Send saved - PDF not saved",
-                            result.pdfError == null ? JOptionPane.INFORMATION_MESSAGE : JOptionPane.WARNING_MESSAGE);
+                            result.pdfError == null && localStateWarning.isEmpty() ? "Send and PDF saved" : "Send saved - attention needed",
+                            result.pdfError == null && localStateWarning.isEmpty() ? JOptionPane.INFORMATION_MESSAGE : JOptionPane.WARNING_MESSAGE);
                     dispose();
                     processingManagementScreen.setVisible(true);
                     if (result.pdfError == null) openPdfForPrinting(result.pdfPath);
