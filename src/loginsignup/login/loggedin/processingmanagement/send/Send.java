@@ -45,6 +45,7 @@ public class Send extends JFrame {
     private JComboBox<String> selectionComboBox;
     private JScrollPane packetScrollPane;
     private JButton submitButton;
+    private JButton clearButton;
     private JTable itemTable;
     private JButton addPacketButton;
     private JButton deletePacketButton;
@@ -112,6 +113,7 @@ public class Send extends JFrame {
         });
         UtilityMethods.generateAndAddDates(dateComboBox,false);
         submitButton.addActionListener(event -> submitSend());
+        clearButton.addActionListener(event -> clearCurrentSend());
         addPacketButton.addActionListener(event -> {
             addPacket();
             pushCurrentStateToJson();
@@ -851,6 +853,46 @@ public class Send extends JFrame {
             LocalSendStorage.pushToJson(database, generateSendState());
         } catch (java.io.IOException exception) {
             utils.LogUtils.logError(exception);
+        }
+    }
+
+    /** Clears the editable screen and its recovery file; a later user edit starts a new local state. */
+    private void clearCurrentSend() {
+        if (saving || MyClass.login == null) return;
+        String database = text(MyClass.login.getDatabase());
+        if (database.isEmpty()) return;
+        try {
+            LocalSendStorage.clearLocalSendState(database);
+        } catch (java.io.IOException clearFailure) {
+            utils.LogUtils.logError(clearFailure);
+            JOptionPane.showMessageDialog(this,
+                    "Could not clear the saved Send state. Your current entries have been kept.\n"
+                            + clearFailure.getMessage(),
+                    "Send not cleared", JOptionPane.ERROR_MESSAGE);
+            return;
+        }
+
+        restoringLocalState = true;
+        try {
+            dateComboBox.setSelectedIndex(dateComboBox.getItemCount() == 0 ? -1 : 0);
+            sendFrom.setSelectedIndex(-1);
+            sendTo.setSelectedIndex(-1);
+            packetListPanel.removeAll();
+            packetPanels.clear();
+            packetItemScrollPanes.clear();
+            remarkComboBoxes.clear();
+            selectedPacket = null;
+            selectedPacketCustomer = "";
+            restoredSourceSelection = "";
+            PacketPanel packet = buildPacketPanel(1);
+            packetListPanel.add(packet.panel);
+            setPanelHeight(packetPanelHeight);
+            selectPacket(packet);
+            packetListPanel.revalidate();
+            packetListPanel.repaint();
+        } finally {
+            restoringLocalState = false;
+            localStateReady = true;
         }
     }
 
