@@ -165,29 +165,10 @@ public class cashTransaction extends JFrame {
                         "Transaction failed", JOptionPane.ERROR_MESSAGE);
                 return;
             }
-            DefaultTableModel model = null;
-            try {
-                model = new DefaultTableModel(TransactionActions.fetchData(getDate()), columnNames);
-            } catch (SQLException ex) {
-                LogUtils.logError(ex);
-                JOptionPane.showMessageDialog(cashTransaction.this, ex.getMessage());
-            }
-            addedTransactions.setTableModel(model);
+            refreshAddedTransactions();
 
         });
-        javax.swing.Timer dateSelectionDelay = new javax.swing.Timer(200, e -> {
-           Vector<Vector<Object>> data=null;
-            if (addedTransactions != null && getDate() != null) {
-                try {
-                    data=TransactionActions.fetchData(getDate());
-                    addedTransactions.setTableModel(new DefaultTableModel(data,columnNames));
-
-                } catch (SQLException ex) {
-                    LogUtils.logError(ex);
-                    JOptionPane.showMessageDialog(cashTransaction.this, ex.getMessage());
-                }
-            }
-        });
+        javax.swing.Timer dateSelectionDelay = new javax.swing.Timer(200, e -> refreshAddedTransactions());
         dateSelectionDelay.setRepeats(false);
         dateComboBox.addActionListener(e -> {
             setDate(dateComboBox.getSelectedItem());
@@ -243,13 +224,21 @@ public class cashTransaction extends JFrame {
         addedTransactions = new AddedTransactions();
         addedTransactions.init();
         addedTransactions.setVisible(true);
+        refreshAddedTransactions();
+    }
+
+    private void refreshAddedTransactions() {
+        if (addedTransactions == null) return;
+        if (getDate() == null) {
+            addedTransactions.setTableModel(new DefaultTableModel(columnNames, 0));
+            return;
+        }
         try {
-            Vector<Vector<Object>> data=
-            TransactionActions.fetchData(getDate());
-            addedTransactions.setTableModel(new DefaultTableModel(data,columnNames));
+            Vector<Vector<Object>> data = TransactionActions.fetchData(getDate());
+            addedTransactions.setTableModel(new DefaultTableModel(data, columnNames));
         } catch (SQLException e) {
             LogUtils.logError(e);
-            JOptionPane.showMessageDialog(cashTransaction.this,e.getMessage());
+            JOptionPane.showMessageDialog(cashTransaction.this, e.getMessage());
         }
     }
 
