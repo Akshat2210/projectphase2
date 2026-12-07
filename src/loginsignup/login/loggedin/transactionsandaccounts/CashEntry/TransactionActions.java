@@ -5,18 +5,54 @@ import customexceptions.UncertainStateException;
 import mainpack.MyClass;
 
 import javax.swing.*;
+import javax.swing.table.DefaultTableModel;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.*;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Vector;
 
 public class TransactionActions {
+    public static Vector<Vector<Object>> fetchData(LocalDate date) throws SQLException {
+        Vector<Vector<Object>> data = new Vector<>();
+        String query = "SELECT transaction_id, date, customer_name, amount FROM transactions WHERE date = ?";
+        try (Connection con = MyClass.createConnection(); PreparedStatement stmt = con.prepareStatement(query);) {
+            stmt.setDate(1, Date.valueOf(date));  // Convert LocalDate to java.sql.Date
+            try (ResultSet rs = stmt.executeQuery()) {
+                while (rs.next()) {
+                    int id = rs.getInt("transaction_id");
+                    Date sqlDate = rs.getDate("date");
+                    String party = utils.TextNormalization.trimNullable(rs.getString("customer_name"));
+                    BigDecimal amount = rs.getBigDecimal("amount");
+                    if (amount == null) amount = BigDecimal.ZERO;
+
+                    // Depending on whether it's incoming or outgoing
+                    Object[] row = new Object[]{
+                            id,
+                            sqlDate.toLocalDate(),  // back to LocalDate if needed
+                            party,
+                            amount.signum() >= 0 ? amount : null,
+                            amount.signum() < 0 ? amount.negate() : null
+                    };
+                    data.add(new Vector<>(Arrays.asList(row)));
+                }
+                return data;
+            }
+
+        }
+
+    }
+
     public record CashTransactionRequest(
             String customerName,
             BigDecimal signedAmount, // positive = In, negative = Out
             LocalDate date,
             String remark
-    ) { }
+    ) {
+    }
+
     public static BigDecimal fetchClearBalance(String customerName) throws InvalidDataException, SQLException {
         String clearAccountBalanceQuery;
         {
@@ -48,8 +84,9 @@ public class TransactionActions {
 
 
     }
+
     public static DefaultComboBoxModel<String> fetchCustomerComboBoxModel() throws SQLException {
-        DefaultComboBoxModel<String> comboBoxModel=new DefaultComboBoxModel<>();
+        DefaultComboBoxModel<String> comboBoxModel = new DefaultComboBoxModel<>();
         String Query = "Select customer_name from  customers;";
         comboBoxModel.addElement("Select Customer");
 
@@ -110,8 +147,8 @@ public class TransactionActions {
                 journalEntryStatement.setString(3, utils.TextNormalization.trimNullable(request.customerName()));
                 journalEntryStatement.setNull(4, Types.INTEGER);
                 journalEntryStatement.setInt(5, transactionId);
-                journalEntryStatement.setBigDecimal(6, request.signedAmount().signum()>0 ? journalAmount : BigDecimal.ZERO);
-                journalEntryStatement.setBigDecimal(7, request.signedAmount().signum()<0 ? journalAmount : BigDecimal.ZERO);
+                journalEntryStatement.setBigDecimal(6, request.signedAmount().signum() > 0 ? journalAmount : BigDecimal.ZERO);
+                journalEntryStatement.setBigDecimal(7, request.signedAmount().signum() < 0 ? journalAmount : BigDecimal.ZERO);
                 journalEntryStatement.addBatch();
 
                 // Cash is debited for money received and credited for money paid out.
@@ -120,8 +157,8 @@ public class TransactionActions {
                 journalEntryStatement.setString(3, "Cash");
                 journalEntryStatement.setNull(4, Types.INTEGER);
                 journalEntryStatement.setInt(5, transactionId);
-                journalEntryStatement.setBigDecimal(6, request.signedAmount().signum()<0 ? journalAmount : BigDecimal.ZERO);
-                journalEntryStatement.setBigDecimal(7, request.signedAmount().signum()>0 ? journalAmount : BigDecimal.ZERO);
+                journalEntryStatement.setBigDecimal(6, request.signedAmount().signum() < 0 ? journalAmount : BigDecimal.ZERO);
+                journalEntryStatement.setBigDecimal(7, request.signedAmount().signum() > 0 ? journalAmount : BigDecimal.ZERO);
                 journalEntryStatement.addBatch();
 
                 journalEntryStatement.executeBatch();
@@ -149,8 +186,7 @@ public class TransactionActions {
 
                 throw ex;
             }
-        }
-        catch (SQLException ex) {
+        } catch (SQLException ex) {
             utils.LogUtils.logError(ex);
             throw ex;
 

@@ -3,11 +3,11 @@ package loginsignup.login.loggedin.transactionsandaccounts.CashEntry;
 import customexceptions.InvalidDataException;
 import customexceptions.UncertainStateException;
 import loginsignup.login.loggedin.transactionsandaccounts.TransactionsScreen;
-import mainpack.MyClass;
 import utils.LogUtils;
 import utils.UtilityMethods;
 
 import javax.swing.*;
+import javax.swing.table.DefaultTableModel;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.math.BigDecimal;
@@ -17,16 +17,19 @@ import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.Random;
+import java.util.Vector;
 
 public class cashTransaction extends JFrame {
     // Automatic journals duplicate bills/payments; opening journals duplicate openingaccount.
     // Only direct adjustments are additional to the existing source-record calculation.
+    static final Vector<String> columnNames = new Vector<>(Arrays.asList("ID", "Date", "Party", "In", "Out"));
 
     private LocalDate date;
     private final TransactionsScreen parentWindow;
-
+    AddedTransactions addedTransactions;
 
 
     public void setDate(Object date) {
@@ -89,12 +92,9 @@ public class cashTransaction extends JFrame {
         }
     }
 
-    AddedTransactions addedTransactions;
-
-    public void init() {
+    private void initUIElements() {
         setDefaultCloseOperation(EXIT_ON_CLOSE);
         setContentPane(panel);
-
         pack();
         ButtonGroup buttonGroup = new ButtonGroup();
         buttonGroup.add(inRadioButton);
@@ -102,72 +102,91 @@ public class cashTransaction extends JFrame {
         backButton.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
-
-               goback();
-
+                goback();
             }
         });
-        submitButton.addActionListener(
-                e -> {
-                    BigDecimal amount;
-                    String remark = remarkTextField.getText();
-                    try {
-                        amount = new BigDecimal(amountTextField.getText().trim())
-                                .setScale(2, RoundingMode.HALF_UP);
-                        if (amount.signum() <= 0) {
-                            JOptionPane.showMessageDialog(cashTransaction.this,
-                                    "Enter an amount greater than zero. Use In or Out to choose the direction.");
-                            return;
-                        }
-                    } catch (NumberFormatException exception) {
-                        utils.LogUtils.logError(exception);
-                        JOptionPane.showMessageDialog(cashTransaction.this, "invalid amount entered");
-                        return;
-                    }
+        submitButton.addActionListener(e -> {
+            BigDecimal amount;
+            String remark = remarkTextField.getText();
+            try {
+                amount = new BigDecimal(amountTextField.getText().trim())
+                        .setScale(2, RoundingMode.HALF_UP);
+                if (amount.signum() <= 0) {
+                    JOptionPane.showMessageDialog(cashTransaction.this,
+                            "Enter an amount greater than zero. Use In or Out to choose the direction.");
+                    return;
+                }
+            } catch (NumberFormatException exception) {
+                utils.LogUtils.logError(exception);
+                JOptionPane.showMessageDialog(cashTransaction.this, "invalid amount entered");
+                return;
+            }
 
-                    String customerName = utils.TextNormalization.trimToEmpty(partyNameComboBox.getSelectedItem() == null ? "" : partyNameComboBox.getSelectedItem().toString());
-                    if (customerName.isEmpty() || partyNameComboBox.getSelectedIndex() == 0) {
-                        JOptionPane.showMessageDialog(cashTransaction.this, "select valid party name");
-                        return;
+            String customerName = utils.TextNormalization.trimToEmpty(partyNameComboBox.getSelectedItem() == null ? "" : partyNameComboBox.getSelectedItem().toString());
+            if (customerName.isEmpty() || partyNameComboBox.getSelectedIndex() == 0) {
+                JOptionPane.showMessageDialog(cashTransaction.this, "select valid party name");
+                return;
 
-                    }
+            }
 
-                    SimpleDateFormat sdf = new SimpleDateFormat("dd-MM-yy");
-                    Date parsed = null;
-                    try {
-                        parsed = sdf.parse(dateComboBox.getSelectedItem() == null ? "" : dateComboBox.getSelectedItem().toString());
-                    } catch (ParseException ex) {
-                        utils.LogUtils.logError(ex);
-                        JOptionPane.showMessageDialog(cashTransaction.this, "Select a valid transaction date.",
-                                "Invalid date", JOptionPane.WARNING_MESSAGE);
-                        return;
-                    }
-                    if (outRadioButton.isSelected()) amount = amount.negate();
-                    java.sql.Date sqlDate = new java.sql.Date(parsed.getTime());
-                    TransactionActions.CashTransactionRequest request=new TransactionActions.CashTransactionRequest(customerName, amount, sqlDate.toLocalDate(), remark);
-                    try {
-                        TransactionActions.pushTransaction(request);
-                    } catch (UncertainStateException ex) {
-                        Throwable cause = ex.getCause();
-                        JOptionPane.showMessageDialog(cashTransaction.this,
-                                "The database did not confirm whether this cash entry was saved. "
-                                        + "Do not submit it again; check the transaction list first.\n"
-                                        + (cause == null ? "" : cause.getMessage()),
-                                "Transaction outcome uncertain", JOptionPane.ERROR_MESSAGE);
-                        return;
-                    } catch (SQLException ex) {
-                        utils.LogUtils.logError(ex);
-                        JOptionPane.showMessageDialog(cashTransaction.this,
-                                "Cash entry was not saved. All changes were rolled back.\n" + ex.getMessage(),
-                                "Transaction failed", JOptionPane.ERROR_MESSAGE);
-                        return;
-                    }
-                    addedTransactions.fetchData(getDate());
+            SimpleDateFormat sdf = new SimpleDateFormat("dd-MM-yy");
+            Date parsed = null;
+            try {
+                parsed = sdf.parse(dateComboBox.getSelectedItem() == null ? "" : dateComboBox.getSelectedItem().toString());
+            } catch (ParseException ex) {
+                utils.LogUtils.logError(ex);
+                JOptionPane.showMessageDialog(cashTransaction.this, "Select a valid transaction date.",
+                        "Invalid date", JOptionPane.WARNING_MESSAGE);
+                return;
+            }
+            if (outRadioButton.isSelected()) amount = amount.negate();
+            java.sql.Date sqlDate = new java.sql.Date(parsed.getTime());
+            TransactionActions.CashTransactionRequest request = new TransactionActions.CashTransactionRequest(customerName, amount, sqlDate.toLocalDate(), remark);
+            try {
+                TransactionActions.pushTransaction(request);
+            } catch (UncertainStateException ex) {
+                Throwable cause = ex.getCause();
+                JOptionPane.showMessageDialog(cashTransaction.this,
+                        "The database did not confirm whether this cash entry was saved. "
+                                + "Do not submit it again; check the transaction list first.\n"
+                                + (cause == null ? "" : cause.getMessage()),
+                        "Transaction outcome uncertain", JOptionPane.ERROR_MESSAGE);
+                return;
+            } catch (SQLException ex) {
+                utils.LogUtils.logError(ex);
+                JOptionPane.showMessageDialog(cashTransaction.this,
+                        "Cash entry was not saved. All changes were rolled back.\n" + ex.getMessage(),
+                        "Transaction failed", JOptionPane.ERROR_MESSAGE);
+                return;
+            } catch (RuntimeException ex) {
+                utils.LogUtils.logError(ex);
+                JOptionPane.showMessageDialog(cashTransaction.this,
+                        "Cash entry was not saved. All changes were rolled back.\n" + ex.getMessage(),
+                        "Transaction failed", JOptionPane.ERROR_MESSAGE);
+                return;
+            }
+            DefaultTableModel model = null;
+            try {
+                model = new DefaultTableModel(TransactionActions.fetchData(getDate()), columnNames);
+            } catch (SQLException ex) {
+                LogUtils.logError(ex);
+                JOptionPane.showMessageDialog(cashTransaction.this, ex.getMessage());
+            }
+            addedTransactions.setTableModel(model);
 
-                });
+        });
         javax.swing.Timer dateSelectionDelay = new javax.swing.Timer(200, e -> {
-            if (addedTransactions != null && getDate() != null)
-                addedTransactions.fetchData(getDate());
+           Vector<Vector<Object>> data=null;
+            if (addedTransactions != null && getDate() != null) {
+                try {
+                    data=TransactionActions.fetchData(getDate());
+                    addedTransactions.setTableModel(new DefaultTableModel(data,columnNames));
+
+                } catch (SQLException ex) {
+                    LogUtils.logError(ex);
+                    JOptionPane.showMessageDialog(cashTransaction.this, ex.getMessage());
+                }
+            }
         });
         dateSelectionDelay.setRepeats(false);
         dateComboBox.addActionListener(e -> {
@@ -190,17 +209,16 @@ public class cashTransaction extends JFrame {
                 BigDecimal balance;
                 try {
                     balance = TransactionActions.fetchClearBalance(customerName);
-                    if(balance.signum()<0){
+                    if (balance.signum() < 0) {
                         outRadioButton.setSelected(true);
-                    }else if(balance.signum()==0){
+                    } else if (balance.signum() == 0) {
                         JOptionPane.showMessageDialog(cashTransaction.this, "no advances or due found for " + customerName);
-                    }
-                    else{
+                    } else {
                         inRadioButton.setSelected(true);
                     }
-                    amountTextField.setText(balance.signum()==0?"":balance.abs().toPlainString());
+                    amountTextField.setText(balance.signum() == 0 ? "" : balance.abs().toPlainString());
                 } catch (InvalidDataException ex) {
-                    JOptionPane.showMessageDialog(cashTransaction.this,"please select a valid party");
+                    JOptionPane.showMessageDialog(cashTransaction.this, "please select a valid party");
                 } catch (SQLException ex) {
                     utils.LogUtils.logError(ex);
                     JOptionPane.showMessageDialog(cashTransaction.this,
@@ -209,7 +227,6 @@ public class cashTransaction extends JFrame {
                 }
             }
         });
-
         try {
             partyNameComboBox.setModel(TransactionActions.fetchCustomerComboBoxModel());
         } catch (SQLException e) {
@@ -217,22 +234,33 @@ public class cashTransaction extends JFrame {
             JOptionPane.showMessageDialog(cashTransaction.this, "coulnd't fetch customer list");
             goback();
         }
-
         UtilityMethods.generateAndAddDates(dateComboBox, false);
-
         inRadioButton.setSelected(true);
-        addedTransactions = new AddedTransactions();
-        addedTransactions.init();
-        addedTransactions.setVisible(true);
-
-
-        addedTransactions.fetchData(getDate());
-        UtilityMethods.splitFrame(cashTransaction.this, addedTransactions, UtilityMethods.VERTI_SPLIT);
 
     }
 
+    private void initAddedTransactionWindow() {
+        addedTransactions = new AddedTransactions();
+        addedTransactions.init();
+        addedTransactions.setVisible(true);
+        try {
+            Vector<Vector<Object>> data=
+            TransactionActions.fetchData(getDate());
+            addedTransactions.setTableModel(new DefaultTableModel(data,columnNames));
+        } catch (SQLException e) {
+            LogUtils.logError(e);
+            JOptionPane.showMessageDialog(cashTransaction.this,e.getMessage());
+        }
+    }
+
+    public void init() {
+        initUIElements();
+        initAddedTransactionWindow();
+        UtilityMethods.splitFrame(cashTransaction.this, addedTransactions, UtilityMethods.VERTI_SPLIT);
+    }
+
     private void goback() {
-        if(addedTransactions!=null)addedTransactions.dispose();
+        if (addedTransactions != null) addedTransactions.dispose();
         parentWindow.setVisible(true);
         dispose();
     }
