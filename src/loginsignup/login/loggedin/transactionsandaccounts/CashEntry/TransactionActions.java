@@ -120,8 +120,8 @@ public class TransactionActions {
                 journalEntryStatement.setString(3, "Cash");
                 journalEntryStatement.setNull(4, Types.INTEGER);
                 journalEntryStatement.setInt(5, transactionId);
-                journalEntryStatement.setBigDecimal(6, request.signedAmount().signum()>0 ? journalAmount : BigDecimal.ZERO);
-                journalEntryStatement.setBigDecimal(7,request.signedAmount().signum()<0 ? journalAmount : BigDecimal.ZERO);
+                journalEntryStatement.setBigDecimal(6, request.signedAmount().signum()<0 ? journalAmount : BigDecimal.ZERO);
+                journalEntryStatement.setBigDecimal(7, request.signedAmount().signum()>0 ? journalAmount : BigDecimal.ZERO);
                 journalEntryStatement.addBatch();
 
                 journalEntryStatement.executeBatch();
