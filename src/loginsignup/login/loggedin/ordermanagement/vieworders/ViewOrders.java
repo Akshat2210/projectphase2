@@ -2,6 +2,7 @@ package loginsignup.login.loggedin.ordermanagement.vieworders;
 
 import mainpack.MyClass;
 import loginsignup.login.loggedin.ordermanagement.generateorder.OrderSlipPdf;
+import loginsignup.login.loggedin.ordermanagement.pushpacket.PushPacket;
 import loginsignup.login.loggedin.processingmanagement.send.BrowserPdfPrint;
 import org.jdesktop.swingx.prompt.PromptSupport;
 import utils.CONSTANTS;
@@ -9,11 +10,16 @@ import utils.UtilityMethods;
 
 import javax.swing.*;
 import javax.swing.table.DefaultTableModel;
+import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.*;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 
 import static utils.UtilityMethods.*;
@@ -237,6 +243,7 @@ public class ViewOrders extends JFrame {
                 printButton.setEnabled(true);
             }
         });
+        sendToProcessButton.addActionListener(event -> openSendToProcessDialog());
         deleteButton.addActionListener(new ActionListener() {
             @Override
             public void actionPerformed(ActionEvent e) {
@@ -419,6 +426,214 @@ public class ViewOrders extends JFrame {
         pack();
     }
 
+    /**
+     * Lets the operator choose quantities and remarks for the currently viewed order slip.
+     * The chosen rows are appended to the local Send state only; no database row is written here.
+     */
+    private void openSendToProcessDialog() {
+        if (getCurrentBillID() <= 0 || orderSlipTable.getRowCount() == 0) {
+            JOptionPane.showMessageDialog(this, "Select an order slip with items first.",
+                    "Order slip required", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+
+        JDialog dialog = new JDialog(this, "Send to Process", true);
+        DefaultTableModel model = new DefaultTableModel(
+                new String[]{"SNo", "Item name", "Available quantity", "Send quantity", "Remark"}, 0
+        ) {
+            @Override
+            public boolean isCellEditable(int row, int column) {
+                return false;
+            }
+        };
+        JTable table = new JTable(model);
+        table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        table.setAutoCreateRowSorter(true);
+        JComboBox<String> packetRemarkComboBox = new JComboBox<>();
+        packetRemarkComboBox.setEditable(true);
+        packetRemarkComboBox.addItem("");
+        JLabel status = new JLabel("Loading order-slip items and saved remarks...");
+        JButton close = new JButton("Close");
+        close.addActionListener(event -> dialog.dispose());
+        JButton addToSend = new JButton("Add to Send");
+
+        JPanel bottom = new JPanel(new FlowLayout(FlowLayout.RIGHT));
+        bottom.add(status);
+        bottom.add(addToSend);
+        bottom.add(close);
+        JPanel packetRemarkPanel = new JPanel(new BorderLayout(8, 0));
+        packetRemarkPanel.add(new JLabel("Packet remark:"), BorderLayout.WEST);
+        packetRemarkPanel.add(packetRemarkComboBox, BorderLayout.CENTER);
+        dialog.setLayout(new BorderLayout(8, 8));
+        dialog.add(packetRemarkPanel, BorderLayout.NORTH);
+        dialog.add(new JScrollPane(table), BorderLayout.CENTER);
+        dialog.add(bottom, BorderLayout.SOUTH);
+        dialog.setSize(760, 380);
+        dialog.setLocationRelativeTo(this);
+
+        List<ProcessItem> items = new ArrayList<>();
+        List<String> remarks = new ArrayList<>();
+        addToSend.addActionListener(event -> {
+            try {
+                List<PushPacket.Item> selectedItems = new ArrayList<>();
+                for (int row = 0; row < model.getRowCount(); row++) {
+                    int quantity = integerValue(model.getValueAt(row, 3), 0);
+                    if (quantity == 0) continue;
+                    ProcessItem item = items.get(row);
+                    if (quantity < 0 || quantity > item.availableQuantity()) {
+                        throw new IllegalArgumentException(item.itemName() + " must be between 1 and "
+                                + item.availableQuantity() + ".");
+                    }
+                    selectedItems.add(new PushPacket.Item(item.orderSlipItemId(), item.designId(), item.itemName(),
+                            quantity, utils.TextNormalization.stripTrailingToEmpty(model.getValueAt(row, 4))));
+                }
+                if (selectedItems.isEmpty()) {
+                    JOptionPane.showMessageDialog(dialog, "Double-click at least one item and choose its send quantity.",
+                            "No items selected", JOptionPane.WARNING_MESSAGE);
+                    return;
+                }
+                if (MyClass.login == null) throw new IllegalArgumentException("Log in before adding a packet to Send.");
+                PushPacket packet = PushPacket.create(getCurrentBillID(), customerName,
+                        utils.TextNormalization.stripTrailingToEmpty(packetRemarkComboBox.getEditor().getItem()), selectedItems);
+                java.nio.file.Path saved = PushPacket.appendToSendState(MyClass.login.getDatabase(), packet);
+                JOptionPane.showMessageDialog(dialog, "Packet added to the local Send state.\n" + saved,
+                        "Added to Send", JOptionPane.INFORMATION_MESSAGE);
+                dialog.dispose();
+            } catch (Exception exception) {
+                utils.LogUtils.logError(exception);
+                JOptionPane.showMessageDialog(dialog, "Could not add this packet to Send:\n" + exception.getMessage(),
+                        "Send state not updated", JOptionPane.ERROR_MESSAGE);
+            }
+        });
+        table.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent event) {
+                if (event.getClickCount() != 2 || !SwingUtilities.isLeftMouseButton(event)) return;
+                int viewRow = table.rowAtPoint(event.getPoint());
+                if (viewRow < 0) return;
+                int modelRow = table.convertRowIndexToModel(viewRow);
+                if (modelRow >= items.size()) return;
+                editProcessSelection(dialog, model, modelRow, items.get(modelRow), remarks);
+            }
+        });
+
+        new SwingWorker<ProcessDialogData, Void>() {
+            @Override
+            protected ProcessDialogData doInBackground() throws SQLException {
+                List<ProcessItem> loadedItems = new ArrayList<>();
+                List<String> loadedRemarks = new ArrayList<>();
+                String itemsSql = "SELECT item_id, design_id, item_name, "
+                        + "GREATEST(quantity - billed_quantity, 0) AS available_quantity "
+                        + "FROM order_slips WHERE slip_id = ? ORDER BY item_id";
+                String remarksSql = "SELECT " + utils.DBStructure.QUICKREMARKS_REMARK
+                        + " FROM " + utils.DBStructure.QUICKREMARKS_TABLE
+                        + " ORDER BY " + utils.DBStructure.QUICKREMARKS_REMARK_ID;
+                try (Connection connection = MyClass.createConnection()) {
+                    if (connection == null) throw new SQLException("Could not connect to the database.");
+                    try (PreparedStatement statement = connection.prepareStatement(itemsSql)) {
+                        statement.setInt(1, getCurrentBillID());
+                        try (ResultSet result = statement.executeQuery()) {
+                            while (result.next()) {
+                                loadedItems.add(new ProcessItem(
+                                        result.getLong("item_id"),
+                                        utils.TextNormalization.trimNullable(result.getString("design_id")),
+                                        utils.TextNormalization.trimNullable(result.getString("item_name")),
+                                        result.getInt("available_quantity")
+                                ));
+                            }
+                        }
+                    }
+                    try (PreparedStatement statement = connection.prepareStatement(remarksSql);
+                         ResultSet result = statement.executeQuery()) {
+                        while (result.next()) {
+                            String remark = utils.TextNormalization.stripTrailingNullable(result.getString(1));
+                            if (remark != null && !loadedRemarks.contains(remark)) loadedRemarks.add(remark);
+                        }
+                    }
+                }
+                return new ProcessDialogData(loadedItems, loadedRemarks);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    ProcessDialogData data = get();
+                    items.addAll(data.items());
+                    remarks.addAll(data.remarks());
+                    Object selectedPacketRemark = packetRemarkComboBox.getEditor().getItem();
+                    for (String remark : remarks) packetRemarkComboBox.addItem(remark);
+                    packetRemarkComboBox.setSelectedItem(selectedPacketRemark);
+                    for (int index = 0; index < items.size(); index++) {
+                        ProcessItem item = items.get(index);
+                        model.addRow(new Object[]{index + 1, item.itemName(), item.availableQuantity(), "", ""});
+                    }
+                    status.setText("Double-click an item to choose quantity and remark.");
+                } catch (Exception exception) {
+                    utils.LogUtils.logError(exception);
+                    Throwable cause = exception.getCause() == null ? exception : exception.getCause();
+                    status.setText("Could not load order-slip items.");
+                    JOptionPane.showMessageDialog(dialog, "Could not load order-slip items: " + cause.getMessage(),
+                            "Send to Process", JOptionPane.ERROR_MESSAGE);
+                }
+            }
+        }.execute();
+        dialog.setVisible(true);
+    }
+
+    private void editProcessSelection(JDialog parent, DefaultTableModel model, int row,
+                                      ProcessItem item, List<String> presetRemarks) {
+        if (item.availableQuantity() <= 0) {
+            JOptionPane.showMessageDialog(parent, item.itemName() + " has no quantity remaining to send.",
+                    "No quantity available", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+
+        int selectedQuantity = integerValue(model.getValueAt(row, 3), item.availableQuantity());
+        JComboBox<String> remarkComboBox = new JComboBox<>();
+        remarkComboBox.setEditable(true);
+        remarkComboBox.addItem("");
+        for (String remark : presetRemarks) remarkComboBox.addItem(remark);
+        remarkComboBox.setSelectedItem(model.getValueAt(row, 4));
+
+        JSpinner quantity = new JSpinner(new SpinnerNumberModel(
+                Math.min(Math.max(selectedQuantity, 1), item.availableQuantity()),
+                1, item.availableQuantity(), 1
+        ));
+        JPanel input = new JPanel(new GridLayout(0, 2, 8, 8));
+        input.add(new JLabel("Item:"));
+        input.add(new JLabel(item.itemName()));
+        input.add(new JLabel("Quantity to send:"));
+        input.add(quantity);
+        input.add(new JLabel("Remark:"));
+        input.add(remarkComboBox);
+
+        if (JOptionPane.showConfirmDialog(parent, input, "Send item to process",
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return;
+
+        String remark = utils.TextNormalization.stripTrailingToEmpty(remarkComboBox.getEditor().getItem());
+        if (remark.codePointCount(0, remark.length()) > 1000) {
+            JOptionPane.showMessageDialog(parent, "Remark must be at most 1000 characters.",
+                    "Invalid remark", JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+        model.setValueAt(quantity.getValue(), row, 3);
+        model.setValueAt(remark, row, 4);
+    }
+
+    private static int integerValue(Object value, int fallback) {
+        if (value instanceof Number number) return number.intValue();
+        try {
+            String text = value == null ? "" : value.toString().trim();
+            return text.isEmpty() ? fallback : Integer.parseInt(text);
+        } catch (NumberFormatException ignored) {
+            return fallback;
+        }
+    }
+
+    private record ProcessItem(long orderSlipItemId, String designId, String itemName, int availableQuantity) { }
+
+    private record ProcessDialogData(List<ProcessItem> items, List<String> remarks) { }
+
     private JButton backButton;
     private JTable orderSlipTable;
     private JButton nextButton;
@@ -432,5 +647,6 @@ public class ViewOrders extends JFrame {
     private JTextField totalPlatingField;
     private JButton printButton;
     private JButton deleteButton;
+    private JButton sendToProcessButton;
     private JLabel dateLabel;
 }

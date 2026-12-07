@@ -1,7 +1,10 @@
 package loginsignup.login.loggedin.transactionsandaccounts.CashEntry;
 
+import customexceptions.InvalidDataException;
+import customexceptions.UncertainStateException;
 import loginsignup.login.loggedin.transactionsandaccounts.TransactionsScreen;
 import mainpack.MyClass;
+import utils.LogUtils;
 import utils.UtilityMethods;
 
 import javax.swing.*;
@@ -20,23 +23,11 @@ import java.util.Random;
 public class cashTransaction extends JFrame {
     // Automatic journals duplicate bills/payments; opening journals duplicate openingaccount.
     // Only direct adjustments are additional to the existing source-record calculation.
-    private static final String CLEAR_ACCOUNT_BALANCE_QUERY =
-            "SELECT COALESCE(c.openingaccount, 0) + " +
-            "COALESCE((SELECT SUM(bd.totalfinalcost) FROM billdetails bd " +
-            "JOIN bills b ON b.billid = bd.billid WHERE b.customer_name = c.customer_name " +
-            "AND COALESCE(b.drafts, 0) = 0), 0) - " +
-            "COALESCE((SELECT SUM(t.amount) FROM transactions t " +
-            "WHERE t.customer_name = c.customer_name), 0) + " +
-            "COALESCE((SELECT SUM(COALESCE(j.debit, 0) - COALESCE(j.credit, 0)) " +
-            "FROM journalentry j WHERE j.accountname = c.customer_name " +
-            "AND j.transaction_type = 'direct'), 0) AS outstanding " +
-            "FROM customers c WHERE c.customer_name = ?";
+
     private LocalDate date;
     private final TransactionsScreen parentWindow;
 
-    public JButton getBackButton() {
-        return backButton;
-    }
+
 
     public void setDate(Object date) {
         if (date == null) {
@@ -56,26 +47,6 @@ public class cashTransaction extends JFrame {
     public cashTransaction(TransactionsScreen parentWindow) {
 
         this.parentWindow = parentWindow;
-    }
-
-    private void appendListOfCustomers(JComboBox comboBox) {
-
-        String Query = "Select customer_name from  customers;";
-        if (comboBox.getItemCount() != 0) comboBox.removeAllItems();
-        comboBox.addItem("Select Customer");
-
-        try (Connection con = MyClass.createConnection(); Statement stmt = con.createStatement()) {
-            try (ResultSet rs = stmt.executeQuery(Query);) {
-                while (rs.next()) {
-                    comboBox.addItem(utils.TextNormalization.trimNullable(rs.getString(1)));
-                }
-            }
-        } catch (SQLException e) {
-            utils.LogUtils.logError(e);
-            throw new RuntimeException(e);
-        }
-
-
     }
 
     public void generateTransactions(int x, int date) {
@@ -132,16 +103,12 @@ public class cashTransaction extends JFrame {
             @Override
             public void actionPerformed(ActionEvent e) {
 
-                addedTransactions.dispose();
-                parentWindow.setVisible(true);
-                dispose();
+               goback();
 
             }
         });
         submitButton.addActionListener(
                 e -> {
-
-
                     BigDecimal amount;
                     String remark = remarkTextField.getText();
                     try {
@@ -164,11 +131,7 @@ public class cashTransaction extends JFrame {
                         return;
 
                     }
-                    String transactionQuery = "INSERT INTO transactions (customer_name, amount, date,remark) VALUES (?, ?, ?,?)";
-                    String customerTableQuery = "update customers set balance=balance-? where customer_name=?";
-                    String journalEntryQuery = "INSERT INTO journalentry " +
-                            "(transaction_type, date, accountname, billid, transaction_id, credit, debit) " +
-                            "VALUES (?, ?, ?, ?, ?, ?, ?)";
+
                     SimpleDateFormat sdf = new SimpleDateFormat("dd-MM-yy");
                     Date parsed = null;
                     try {
@@ -181,94 +144,24 @@ public class cashTransaction extends JFrame {
                     }
                     if (outRadioButton.isSelected()) amount = amount.negate();
                     java.sql.Date sqlDate = new java.sql.Date(parsed.getTime());
-
-
-                    try (Connection con = MyClass.createConnection()) {
-                        boolean commitStarted = false;
-                        try (
-                                PreparedStatement transactionStatement = con.prepareStatement(transactionQuery, Statement.RETURN_GENERATED_KEYS);
-                                PreparedStatement customerStatement = con.prepareStatement(customerTableQuery);
-                                PreparedStatement journalEntryStatement = con.prepareStatement(journalEntryQuery);
-                        ) {
-                            con.setAutoCommit(false);
-                            transactionStatement.setString(1, utils.TextNormalization.trimNullable(customerName));
-                            transactionStatement.setBigDecimal(2, amount);
-                            transactionStatement.setDate(3, sqlDate);
-                            transactionStatement.setString(4, utils.TextNormalization.stripTrailingNullable(remark));
-                            transactionStatement.executeUpdate();
-
-                            int transactionId;
-                            try (ResultSet generatedKeys = transactionStatement.getGeneratedKeys()) {
-                                if (!generatedKeys.next()) {
-                                    throw new SQLException("Could not create the transaction record.");
-                                }
-                                transactionId = generatedKeys.getInt(1);
-                            }
-
-                            customerStatement.setBigDecimal(1, amount);
-                            customerStatement.setString(2, utils.TextNormalization.trimNullable(customerName));
-                            if (customerStatement.executeUpdate() != 1) {
-                                throw new SQLException("Could not update the selected party's balance.");
-                            }
-
-                            BigDecimal journalAmount = amount.abs();
-
-                            // The party account is credited for cash received and debited for cash paid.
-                            journalEntryStatement.setString(1, "payments");
-                            journalEntryStatement.setDate(2, sqlDate);
-                            journalEntryStatement.setString(3, utils.TextNormalization.trimNullable(customerName));
-                            journalEntryStatement.setNull(4, Types.INTEGER);
-                            journalEntryStatement.setInt(5, transactionId);
-                            journalEntryStatement.setBigDecimal(6, inRadioButton.isSelected() ? journalAmount : BigDecimal.ZERO);
-                            journalEntryStatement.setBigDecimal(7, outRadioButton.isSelected() ? journalAmount : BigDecimal.ZERO);
-                            journalEntryStatement.addBatch();
-
-                            // Cash is debited for money received and credited for money paid out.
-                            journalEntryStatement.setString(1, "payments");
-                            journalEntryStatement.setDate(2, sqlDate);
-                            journalEntryStatement.setString(3, "Cash");
-                            journalEntryStatement.setNull(4, Types.INTEGER);
-                            journalEntryStatement.setInt(5, transactionId);
-                            journalEntryStatement.setBigDecimal(6, inRadioButton.isSelected() ? BigDecimal.ZERO : journalAmount);
-                            journalEntryStatement.setBigDecimal(7, outRadioButton.isSelected() ? BigDecimal.ZERO : journalAmount);
-                            journalEntryStatement.addBatch();
-
-                            journalEntryStatement.executeBatch();
-                            commitStarted = true;
-                            con.commit();
-                        } catch (SQLException | RuntimeException ex) {
-                            utils.LogUtils.logError(ex);
-                            boolean transactionUncertain = commitStarted;
-                            if (!commitStarted) {
-                                try {
-                                    con.rollback();
-                                } catch (SQLException rollbackError) {
-                                    utils.LogUtils.logError(rollbackError);
-                                    ex.addSuppressed(rollbackError);
-                                    transactionUncertain = true;
-                                }
-                            }
-                            if (transactionUncertain) {
-                                JOptionPane.showMessageDialog(cashTransaction.this,
-                                        "The database did not confirm whether this cash entry was saved. "
-                                                + "Do not submit it again; check the transaction list first.\n"
-                                                + ex.getMessage(),
-                                        "Transaction outcome uncertain", JOptionPane.ERROR_MESSAGE);
-                            } else {
-                                JOptionPane.showMessageDialog(cashTransaction.this,
-                                        "Cash entry was not saved. All changes were rolled back.\n" + ex.getMessage(),
-                                        "Transaction failed", JOptionPane.ERROR_MESSAGE);
-                            }
-                            return;
-                        }
+                    TransactionActions.CashTransactionRequest request=new TransactionActions.CashTransactionRequest(customerName, amount, sqlDate.toLocalDate(), remark);
+                    try {
+                        TransactionActions.pushTransaction(request);
+                    } catch (UncertainStateException ex) {
+                        Throwable cause = ex.getCause();
+                        JOptionPane.showMessageDialog(cashTransaction.this,
+                                "The database did not confirm whether this cash entry was saved. "
+                                        + "Do not submit it again; check the transaction list first.\n"
+                                        + (cause == null ? "" : cause.getMessage()),
+                                "Transaction outcome uncertain", JOptionPane.ERROR_MESSAGE);
+                        return;
                     } catch (SQLException ex) {
                         utils.LogUtils.logError(ex);
                         JOptionPane.showMessageDialog(cashTransaction.this,
-                                "Could not start the cash-entry transaction. Nothing was saved.\n" + ex.getMessage(),
+                                "Cash entry was not saved. All changes were rolled back.\n" + ex.getMessage(),
                                 "Transaction failed", JOptionPane.ERROR_MESSAGE);
                         return;
                     }
-
                     addedTransactions.fetchData(getDate());
 
                 });
@@ -294,46 +187,37 @@ public class cashTransaction extends JFrame {
                     JOptionPane.showMessageDialog(cashTransaction.this, "Select a valid party first.");
                     return;
                 }
-                try (Connection con = MyClass.createConnection();
-                     PreparedStatement statement = con.prepareStatement(CLEAR_ACCOUNT_BALANCE_QUERY)) {
-                    statement.setString(1, utils.TextNormalization.trimNullable(customerName));
-                    BigDecimal balance;
-                    try (ResultSet rs = statement.executeQuery()) {
-                        if (!rs.next()) {
-                            amountTextField.setText("");
-                            JOptionPane.showMessageDialog(cashTransaction.this, "Selected party was not found.");
-                            return;
-                        }
-                        balance = rs.getBigDecimal("outstanding").setScale(2, RoundingMode.HALF_UP);
-                    }
-
-                    if (balance.signum() == 0) {
-                        amountTextField.setText("");
-                        JOptionPane.showMessageDialog(cashTransaction.this, "no advances or dues found");
-
-                        return;
-                    }
-                    if (balance.signum() < 0) {
+                BigDecimal balance;
+                try {
+                    balance = TransactionActions.fetchClearBalance(customerName);
+                    if(balance.signum()<0){
                         outRadioButton.setSelected(true);
-                    } else {
+                    }else if(balance.signum()==0){
+                        JOptionPane.showMessageDialog(cashTransaction.this, "no advances or due found for " + customerName);
+                    }
+                    else{
                         inRadioButton.setSelected(true);
                     }
-                    amountTextField.setText(balance.abs().toPlainString());
-
-
+                    amountTextField.setText(balance.signum()==0?"":balance.abs().toPlainString());
+                } catch (InvalidDataException ex) {
+                    JOptionPane.showMessageDialog(cashTransaction.this,"please select a valid party");
                 } catch (SQLException ex) {
                     utils.LogUtils.logError(ex);
-                    amountTextField.setText("");
                     JOptionPane.showMessageDialog(cashTransaction.this,
                             "Could not calculate outstanding balance: " + ex.getMessage(),
                             "Error", JOptionPane.ERROR_MESSAGE);
-                    ex.printStackTrace();
                 }
-
             }
         });
 
-        appendListOfCustomers(partyNameComboBox);
+        try {
+            partyNameComboBox.setModel(TransactionActions.fetchCustomerComboBoxModel());
+        } catch (SQLException e) {
+            LogUtils.logError(e);
+            JOptionPane.showMessageDialog(cashTransaction.this, "coulnd't fetch customer list");
+            goback();
+        }
+
         UtilityMethods.generateAndAddDates(dateComboBox, false);
 
         inRadioButton.setSelected(true);
@@ -347,10 +231,16 @@ public class cashTransaction extends JFrame {
 
     }
 
+    private void goback() {
+        if(addedTransactions!=null)addedTransactions.dispose();
+        parentWindow.setVisible(true);
+        dispose();
+    }
+
     private JButton backButton;
     private JComboBox dateComboBox;
     private JPanel panel;
-    private JComboBox partyNameComboBox;
+    private JComboBox<String> partyNameComboBox;
     private JTextField amountTextField;
     private JRadioButton inRadioButton;
     private JRadioButton outRadioButton;
