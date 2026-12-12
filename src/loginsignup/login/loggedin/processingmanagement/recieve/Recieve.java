@@ -161,7 +161,7 @@ public class Recieve extends JFrame {
                                 return column == 3;
                             }
                             @Override public Class<?> getColumnClass(int column) {
-                                return column == 1 || column == 3 ? Integer.class : String.class;
+                                return column == 1 ? Integer.class : String.class;
                             }
                         };
                         JTable table = new JTable(items);
@@ -169,8 +169,6 @@ public class Recieve extends JFrame {
                         table.setFillsViewportHeight(true);
                         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
                         table.putClientProperty("terminateEditOnFocusLost", true);
-                        table.getColumnModel().getColumn(3).setCellRenderer((t, value, selected, focused, row, column) ->
-                                new JSpinner(new SpinnerNumberModel(((Number) value).intValue(), null, null, 1)));
                         table.getColumnModel().getColumn(3).setCellEditor(new ReceivedQuantityEditor());
                         // Keep the source ID associated with its row for later receive handling.
                         table.putClientProperty("sendItemIds", new java.util.ArrayList<Long>());
@@ -186,7 +184,7 @@ public class Recieve extends JFrame {
                     long itemId = results.getLong("send_item_id");
                     if (!results.wasNull()) {
                         items.addRow(new Object[]{utils.TextNormalization.trimNullable(results.getString("item_name")),
-                                results.getInt("sent_quantity"), utils.TextNormalization.stripTrailingNullable(results.getString("item_remark")), 0});
+                                results.getInt("sent_quantity"), utils.TextNormalization.stripTrailingNullable(results.getString("item_remark")), ""});
                         JPanel packet = (JPanel) packets.getComponent(packets.getComponentCount() - 2);
                         JTable table = (JTable) packet.getClientProperty("itemTable");
                         @SuppressWarnings("unchecked")
@@ -244,8 +242,9 @@ public class Recieve extends JFrame {
                 @SuppressWarnings("unchecked")
                 java.util.List<Long> itemIds = (java.util.List<Long>) table.getClientProperty("sendItemIds");
                 for (int row = 0; row < table.getModel().getRowCount(); row++) {
-                    int quantity = new java.math.BigDecimal(String.valueOf(
-                            table.getModel().getValueAt(row, 3))).intValueExact();
+                    String enteredQuantity = String.valueOf(table.getModel().getValueAt(row, 3)).trim();
+                    int quantity = enteredQuantity.isEmpty() ? 0
+                            : new java.math.BigDecimal(enteredQuantity).intValueExact();
                     if (counts.put(itemIds.get(row), quantity) != null) {
                         throw new IllegalArgumentException("A sent item appears more than once.");
                     }
@@ -552,25 +551,27 @@ public class Recieve extends JFrame {
                                    String packetRemark, String name, int sent, String itemRemark, int received) { }
     private static final class ReceivedQuantityEditor extends AbstractCellEditor
             implements javax.swing.table.TableCellEditor {
-        private final JSpinner spinner = new JSpinner();
-        private javax.swing.event.ChangeListener quantityListener;
+        private final JTextField field = new JTextField();
 
         @Override public java.awt.Component getTableCellEditorComponent(JTable table, Object value,
                 boolean selected, int row, int column) {
-            if (quantityListener != null) spinner.removeChangeListener(quantityListener);
-            spinner.setModel(new SpinnerNumberModel(((Number) value).intValue(), null, null, 1));
-            quantityListener = event -> table.getModel().setValueAt(spinner.getValue(), row, column);
-            spinner.addChangeListener(quantityListener);
-            return spinner;
+            field.setText(value == null ? "" : value.toString());
+            return field;
         }
 
-        @Override public Object getCellEditorValue() { return spinner.getValue(); }
+        @Override public Object getCellEditorValue() { return field.getText().trim(); }
 
         @Override public boolean stopCellEditing() {
-            try { spinner.commitEdit(); }
-            catch (java.text.ParseException ex) {
+            try {
+                String enteredQuantity = field.getText().trim();
+                if (!enteredQuantity.isEmpty()) {
+                    new java.math.BigDecimal(enteredQuantity).intValueExact();
+                }
+            }
+            catch (RuntimeException ex) {
                 utils.LogUtils.logError(ex);
-                 return false; }
+                return false;
+            }
             return super.stopCellEditing();
         }
     }

@@ -173,7 +173,10 @@ public class TransactionActions {
                     throw uncertain;
                 }
 
-                throw ex;
+                if (ex instanceof SQLException sqlException) {
+                    throw sqlException;
+                }
+                throw new SQLException("Cash transaction was not saved. All changes were rolled back.", ex);
             }
         } catch (SQLException ex) {
             utils.LogUtils.logError(ex);
