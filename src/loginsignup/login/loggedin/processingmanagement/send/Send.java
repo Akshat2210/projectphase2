@@ -1068,7 +1068,7 @@ public class Send extends JFrame {
                     if (cause instanceof CommitUncertainException) {
                         // Do not allow a second click to create a duplicate after a lost commit reply.
                         JOptionPane.showMessageDialog(Send.this,
-                                cause.getMessage() + "\nCheck saved sends before retrying this lot.",
+                                cause.getMessage() + "\nManually check whether this send slip/lot was submitted before retrying.",
                                 "Save status needs checking", JOptionPane.ERROR_MESSAGE);
                         setSaving(false);
                         submitButton.setEnabled(false);
@@ -1255,16 +1255,33 @@ public class Send extends JFrame {
             return lotId;
         } catch (SQLException | RuntimeException exception) {
             utils.LogUtils.logError(exception);
+            if (committing) {
+                discardUncertainConnection(connection, exception);
+                throw new CommitUncertainException("The database did not confirm whether the send was committed.", exception);
+            }
             try {
                 connection.rollback();
             } catch (SQLException rollbackError) {
                 utils.LogUtils.logError(rollbackError);
                 exception.addSuppressed(rollbackError);
             }
-            if (committing) {
-                throw new CommitUncertainException("The database did not confirm whether the send was committed.", exception);
-            }
             throw exception;
+        }
+    }
+
+    private static void discardUncertainConnection(Connection connection, Exception failure) {
+        try {
+            connection.abort(Runnable::run);
+        } catch (SQLException | RuntimeException abortFailure) {
+            utils.LogUtils.logError(abortFailure);
+            failure.addSuppressed(abortFailure);
+        } finally {
+            try {
+                connection.close();
+            } catch (SQLException | RuntimeException closeFailure) {
+                utils.LogUtils.logError(closeFailure);
+                failure.addSuppressed(closeFailure);
+            }
         }
     }
 
