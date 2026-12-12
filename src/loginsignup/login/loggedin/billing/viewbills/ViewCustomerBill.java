@@ -411,7 +411,7 @@ public class ViewCustomerBill extends JFrame {
     public void loadBillData(JTable table, int billID) {
 
         String billDetailsQuery = "SELECT SNo,Quantity, ItemName, TotalBaseCosting, GoldPlatingWeight, TotalGoldCost, TotalFinalCost  " + "FROM billdetails WHERE BillID = ?";
-        String transactionsQuery = "select billid,amount , date from transactions where billid=?";
+        String transactionsQuery = "select billid,amount, date, remark from transactions where billid=?";
         String directJournalQuery = "SELECT " + DBStructure.JOURNAL_ENTRY_DATE + ", " +
                 DBStructure.JOURNAL_ENTRY_REMARK + ", (" + DBStructure.JOURNAL_ENTRY_DEBIT + " - " +
                 DBStructure.JOURNAL_ENTRY_CREDIT + ") AS balance_adjustment FROM " +
@@ -494,7 +494,10 @@ public class ViewCustomerBill extends JFrame {
                         model.setRowCount(model.getRowCount() + 1);
                         java.util.Date date = new SimpleDateFormat("yyyy-MM-dd").parse(rs.getString("date"));
                         String dateformatted = new SimpleDateFormat("dd-MM-yy").format(date);
-                        model.setValueAt(rs.getString("billid") + "/" + dateformatted, model.getRowCount() - 1, model.getColumnCount() - 2);
+                        String label = rs.getString("billid") + "/" + dateformatted;
+                        String remark = utils.TextNormalization.stripTrailingNullable(rs.getString("remark"));
+                        if (remark != null && !remark.trim().isEmpty()) label += ": " + remark;
+                        model.setValueAt(label, model.getRowCount() - 1, model.getColumnCount() - 2);
                         BigDecimal amount = rs.getBigDecimal("amount");
                         if (amount == null) amount = BigDecimal.ZERO;
                         model.setValueAt(amount.setScale(2, RoundingMode.HALF_UP), model.getRowCount() - 1, model.getColumnCount() - 1);
