@@ -108,7 +108,9 @@ public class Recieve extends JFrame {
         packets.setLayout(new BoxLayout(packets, BoxLayout.Y_AXIS));
         packets.setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
         String query = "SELECT p.send_packet_id, p.packet_number, p.customer_name, p.packet_remark, "
-                + "i.send_item_id, i.item_name, i.sent_quantity, i.item_remark "
+                + "i.send_item_id, i.item_name, i.sent_quantity, i.item_remark, "
+                + "COALESCE((SELECT SUM(r.received_quantity) FROM receive_items r "
+                + "WHERE r.send_item_id = i.send_item_id), 0) AS previously_received "
                 + "FROM send_lots l LEFT JOIN send_packets p ON p.send_lot_id = l.send_lot_id "
                 + "LEFT JOIN send_items i ON i.send_packet_id = p.send_packet_id "
                 + "WHERE l.send_lot_id = ? ORDER BY p.packet_number, i.item_number";
@@ -156,12 +158,12 @@ public class Recieve extends JFrame {
                         packet.add(details, java.awt.BorderLayout.NORTH);
 
                         items = new javax.swing.table.DefaultTableModel(
-                                new Object[]{"Item name", "Quantity", "Item remark", "Received"}, 0) {
+                                new Object[]{"Item name", "Quantity", "Item remark", "Previously received", "Received now"}, 0) {
                             @Override public boolean isCellEditable(int row, int column) {
-                                return column == 3;
+                                return column == 4;
                             }
                             @Override public Class<?> getColumnClass(int column) {
-                                return column == 1 ? Integer.class : String.class;
+                                return column == 1 || column == 3 ? Integer.class : String.class;
                             }
                         };
                         JTable table = new JTable(items);
@@ -169,7 +171,7 @@ public class Recieve extends JFrame {
                         table.setFillsViewportHeight(true);
                         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
                         table.putClientProperty("terminateEditOnFocusLost", true);
-                        table.getColumnModel().getColumn(3).setCellEditor(new ReceivedQuantityEditor());
+                        table.getColumnModel().getColumn(4).setCellEditor(new ReceivedQuantityEditor());
                         // Keep the source ID associated with its row for later receive handling.
                         table.putClientProperty("sendItemIds", new java.util.ArrayList<Long>());
                         JScrollPane itemScroll = new JScrollPane(table);
@@ -184,7 +186,8 @@ public class Recieve extends JFrame {
                     long itemId = results.getLong("send_item_id");
                     if (!results.wasNull()) {
                         items.addRow(new Object[]{utils.TextNormalization.trimNullable(results.getString("item_name")),
-                                results.getInt("sent_quantity"), utils.TextNormalization.stripTrailingNullable(results.getString("item_remark")), ""});
+                                results.getInt("sent_quantity"), utils.TextNormalization.stripTrailingNullable(results.getString("item_remark")),
+                                results.getInt("previously_received"), ""});
                         JPanel packet = (JPanel) packets.getComponent(packets.getComponentCount() - 2);
                         JTable table = (JTable) packet.getClientProperty("itemTable");
                         @SuppressWarnings("unchecked")
@@ -242,7 +245,7 @@ public class Recieve extends JFrame {
                 @SuppressWarnings("unchecked")
                 java.util.List<Long> itemIds = (java.util.List<Long>) table.getClientProperty("sendItemIds");
                 for (int row = 0; row < table.getModel().getRowCount(); row++) {
-                    String enteredQuantity = String.valueOf(table.getModel().getValueAt(row, 3)).trim();
+                    String enteredQuantity = String.valueOf(table.getModel().getValueAt(row, 4)).trim();
                     int quantity = enteredQuantity.isEmpty() ? 0
                             : new java.math.BigDecimal(enteredQuantity).intValueExact();
                     if (counts.put(itemIds.get(row), quantity) != null) {
